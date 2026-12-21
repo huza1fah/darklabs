@@ -13,9 +13,11 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 DARKLABS_DEMO=0
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/.next ./.next
-COPY --from=build /app/src ./src
-COPY --from=build /app/package.json /app/tsconfig.json /app/next.config.ts ./
-COPY deploy/start.sh ./start.sh
+# A deploy account may check out tracked files with a private umask.
+# The unprivileged runtime needs access to the checks, migrations and TypeScript jobs.
+COPY --from=build --chown=node:node /app/src ./src
+COPY --from=build --chown=node:node /app/package.json /app/tsconfig.json /app/next.config.ts ./
+COPY --chown=node:node deploy/start.sh ./start.sh
 USER node
 EXPOSE 3000
 ENTRYPOINT ["sh","./start.sh"]
