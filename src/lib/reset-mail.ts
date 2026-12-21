@@ -1,5 +1,5 @@
 import { after } from "next/server"
-import { mailTransport } from "./mail-transport"
+import { mailTransport, mailFrom } from "./mail-transport"
 
 export function recoveryLink(origin: string, token: string) {
   const link = new URL("/", origin)
@@ -22,7 +22,7 @@ export async function sendResetPassword({
       const transport = mailTransport()
       try {
         await transport.sendMail({
-          from: process.env.SMTP_FROM,
+          from: mailFrom(),
           to: user.email,
           subject: "Reset your workspace password",
           text:

@@ -51,7 +51,7 @@ export function SignIn({
     [busy, setBusy] = useState(false)
   useEffect(() => {
     if (token)
-      api("/api/platform/invitation?" + query({ token }))
+      api("/api/platform/invitation", { token })
         .then(setInvite)
         .catch((e) => setError(e.message))
   }, [token])
@@ -76,7 +76,11 @@ export function SignIn({
         const page = new URLSearchParams(location.search).get("page")
         const destination = new URL("/", location.origin)
         if (brand) destination.searchParams.set("agencyId", brand.id)
-        if (page === "Stores" || page === "Settings") destination.searchParams.set("page", page)
+        if (
+          page &&
+          ["Stores", "Settings", "Team", "Profit", "Products", "Action centre", "Reports"].includes(page)
+        )
+          destination.searchParams.set("page", page)
         window.location.replace(destination.href)
       }
     } catch (e) {

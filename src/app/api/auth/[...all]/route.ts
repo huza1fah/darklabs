@@ -1,5 +1,6 @@
 import { getAuth } from "@/db/auth"
 import { isDemo } from "@/db"
+import { mailReady } from "@/lib/mail-transport"
 import { initDemo, failure, input, json, check } from "@/lib/server"
 import { z } from "zod"
 export const runtime = "nodejs"
@@ -32,8 +33,7 @@ async function route(r: Request) {
       return new Response(null, { status: 404 })
     if (path === "/api/auth/change-password" && isDemo()) return new Response(null, { status: 404 })
     if (path.endsWith("reset-password") || path.endsWith("password-reset")) {
-      if (isDemo() || !process.env.SMTP_URL || !process.env.SMTP_FROM)
-        return json({ error: "Password recovery is unavailable." }, 404)
+      if (isDemo() || !mailReady()) return json({ error: "Password recovery is unavailable." }, 404)
     }
     let request = r
     if (schema) {

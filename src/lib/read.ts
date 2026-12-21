@@ -4,8 +4,12 @@ import { availability, canManageEbay } from "./availability"
 import { type Workspace, dateBefore, today } from "./models"
 import { getDashboard, assistant } from "@/reporting"
 import { period } from "@/reporting/period"
+import { billable, expenseJoin, orderProfit } from "@/reporting/profit"
 import { ebayConfigured } from "@/ebay"
 import { z } from "zod"
+import { reportSchedule, previewReport } from "@/reporting/automation"
+import { signals } from "./action-task"
+import { mailReady, canSetSender } from "./mail-transport"
 
 export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Access) {
   const { user, agencyId, clientId, storeId, role, staff, agency, agencies, clients } = ctx
@@ -46,7 +50,7 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       role === "viewer"
         ? { rows: [] }
         : await tx.query(
-            "select id,client_id,title,description,assignee_id,status,priority,due_date::text,internal from tasks where " +
+            "select id,client_id,title,description,assignee_id,status,priority,due_date::text,internal,action_key from tasks where " +
               filter +
               " order by (status='done'),due_date nulls last,created_at desc",
             group,
@@ -80,6 +84,10 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       for (const client of clients) delete client.contact_email
     }
     const { portalOnly, canInvite, internalClients } = availability()
+    const mailEnabled = !isDemo() && mailReady()
+    const emailVerified =
+      mailEnabled &&
+      !!(await tx.query('select 1 from "user" where id=$1 and "emailVerified"', [user.id])).rowCount
     const result: Workspace = {
       user,
       agency,
@@ -112,16 +120,22 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       people,
       invitations,
       dashboard,
+      actions: staff && dashboard ? signals(dashboard) : [],
       demo: isDemo(),
       portalOnly,
       internalClients,
       ebaySetup: role === "admin" && canManageEbay(user.id, agencyId),
       canInvite,
+      mailEnabled,
+      emailVerified,
+      mailSetup: role === "admin" && canManageEbay(user.id, agencyId) && canSetSender(),
       ebay: !portalOnly && !isDemo() && ebayConfigured(),
     }
     return json(result)
   }
   check(role !== "viewer")
+  if (action === "report-schedule") return json(await reportSchedule(tx, ctx, undefined))
+  if (action === "report-preview") return previewReport(tx, ctx, p.get("frequency"))
   if (action === "orders") {
     const page = z.coerce
       .number()
@@ -145,13 +159,27 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       p.get("attention") === "true",
       term,
     ]
+    const profit = z
+      .enum(["all", "loss", "pending", "unrecorded"])
+      .optional()
+      .parse(p.get("profit") ?? undefined)
+    const profitFilters = {
+      all: billable,
+      loss: orderProfit + " < 0",
+      pending: billable + " and o.reconciled_at is null",
+      unrecorded: billable + " and e.id is null",
+    }
+    const profitFilter = profit ? profitFilters[profit] : "true"
+    const from = `from (select id,client_id,store_id,order_ref,ordered_at,total,status,refund,fee,cost,
+        reconciled_at,needs_attention from orders where ${conditions}) o ${expenseJoin} where ${profitFilter}`
     const {
       rows: [{ total }],
-    } = await tx.query("select count(*)::int total from orders where " + conditions, values)
+    } = await tx.query("select count(*)::int total " + from, values)
     const { rows: orders } = await tx.query(
-      "select o.*, coalesce((select json_agg(json_build_object('sku',sku,'title',title,'quantity',quantity,'amount',amount)) from order_items where order_id=o.id),'[]') items from (select id,client_id,store_id,order_ref,ordered_at,total,status,refund,fee,cost,reconciled_at,needs_attention from orders where " +
-        conditions +
-        " order by ordered_at desc,id limit 20 offset $8) o order by ordered_at desc,id",
+      `select o.*, e.shipping, e.packaging, e.advertising, coalesce(e.version,0) version, ${orderProfit} profit,
+        coalesce((select json_agg(json_build_object('sku',sku,'title',title,'quantity',quantity,'amount',amount))
+          from order_items where order_id=o.id),'[]') items
+        ${from} order by o.ordered_at desc,o.id limit 20 offset $8`,
       [...values, (page - 1) * 20],
     )
     return json({ orders, total })

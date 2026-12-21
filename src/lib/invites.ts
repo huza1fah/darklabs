@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { mailTransport } from "./mail-transport"
+import { mailTransport, mailFrom } from "./mail-transport"
 import { availability } from "./availability"
 import { type Tx, withAdmin, isDemo } from "@/db"
 import { createUser } from "@/db/auth"
@@ -28,7 +28,7 @@ export async function invitation(token: string, form?: Record<string, unknown>, 
     const {
       rows: [i],
     } = await tx.query(
-      `select i.id,i.role,i.agency_id,i.client_id,i.email,a.name agency,a.brand_color,a.logo_url,c.name client,u.id existing
+      `select i.id,i.role,i.agency_id,i.client_id,i.email,i.mailed,a.name agency,a.brand_color,a.logo_url,c.name client,u.id existing
        from invitations i join agencies a on a.id=i.agency_id
        join memberships inviter on inviter.agency_id=i.agency_id and inviter.user_id=i.invited_by and inviter.role='admin'
        left join clients c on c.id=i.client_id and c.agency_id=i.agency_id
@@ -83,6 +83,11 @@ export async function invitation(token: string, form?: Record<string, unknown>, 
       [i.id],
     )
     check(accepted.rowCount, invalid, 410)
+    if (i.mailed)
+      await tx.query(
+        'update "user" set "emailVerified"=true,"updatedAt"=now() where id=$1 and lower(email)=lower($2)',
+        [uid, i.email],
+      )
     return { accepted: true, agencyId: i.agency_id, clientId: i.client_id }
   })
 }
@@ -124,10 +129,12 @@ export async function invite(tx: Tx, ctx: Access, form: Record<string, unknown>,
     [ctx.agencyId, clientId, address],
   )
   await tx.query(
-    "insert into invitations(agency_id,client_id,email,role,token_hash,expires_at,invited_by) values($1,$2,$3,$4,$5,now()+interval '7 days',$6)",
-    [ctx.agencyId, clientId, address, role, digest(token), ctx.user.id],
+    "insert into invitations(agency_id,client_id,email,role,token_hash,expires_at,invited_by,mailed) values($1,$2,$3,$4,$5,now()+interval '7 days',$6,$7)",
+    [ctx.agencyId, clientId, address, role, digest(token), ctx.user.id, mode === "smtp"],
   )
-  return { url: new URL("/?invite=" + token, origin()).toString(), email: address, clientId, mode }
+  // Keep emailed credentials in the fragment, out of proxy access logs.
+  const path = mode === "smtp" ? "/#invite=" : "/?invite="
+  return { url: new URL(path + token, origin()).toString(), email: address, clientId, mode }
 }
 
 export async function deliver(
@@ -143,7 +150,7 @@ export async function deliver(
     transport = mailTransport()
     const name = ctx.agency.name.replace(/[\n\r]/g, " ")
     const delivery = await transport.sendMail({
-      from: process.env.SMTP_FROM,
+      from: mailFrom(),
       to: link.email,
       subject: "Invitation to " + name,
       text:

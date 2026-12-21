@@ -94,7 +94,7 @@ export async function saveListings(tx: Tx, store: Store, listings: Listing[]) {
  * evidence, and actual costs on every line. Flag unfamiliar postings for review
  * by withholding reconciliation. No assumptions about estimated or missing fees.
  */
-export async function reconcile(tx: Tx, store: Store, sku?: string) {
+export async function reconcile(tx: Tx, store: Store, sku?: string | string[], titles?: string[]) {
   await tx.query(
     `
     WITH ledger AS (
@@ -106,8 +106,10 @@ export async function reconcile(tx: Tx, store: Store, sku?: string) {
       FROM finance_transactions WHERE store_id=$1 AND order_ref IS NOT NULL GROUP BY order_ref
     ), costs_by_order AS (
       SELECT i.order_id,
-        CASE WHEN bool_and(c.unit_cost IS NOT NULL) THEN sum(i.quantity::bigint*c.unit_cost) END AS cost
+        CASE WHEN bool_and(coalesce(c.unit_cost,t.unit_cost) IS NOT NULL)
+             THEN sum(i.quantity::bigint*coalesce(c.unit_cost,t.unit_cost)) END AS cost
       FROM order_items i LEFT JOIN costs c ON c.store_id=i.store_id AND i.sku=c.sku
+      LEFT JOIN title_costs t ON i.sku IS NULL AND t.store_id=i.store_id AND t.title=i.title
       WHERE i.store_id=$1 GROUP BY i.order_id
     ), verified AS (
       SELECT o.id,c.cost,
@@ -117,9 +119,10 @@ export async function reconcile(tx: Tx, store: Store, sku?: string) {
       FROM orders o LEFT JOIN ledger l ON l.order_ref=o.order_ref
         LEFT JOIN costs_by_order c ON c.order_id=o.id
       WHERE o.store_id=$1 AND o.status NOT IN ('cancelled','unpaid')
-        AND ($2::text IS NULL OR EXISTS (
+        AND (($2::text[] IS NULL AND $3::text[] IS NULL) OR EXISTS (
           SELECT 1 FROM order_items related
-          WHERE related.store_id=o.store_id AND related.order_id=o.id AND related.sku=$2
+          WHERE related.store_id=o.store_id AND related.order_id=o.id AND
+            (related.sku=ANY($2::text[]) OR (related.sku IS NULL AND related.title=ANY($3::text[])))
         ))
     )
     UPDATE orders o SET cost=v.cost,fee=v.fee,
@@ -127,6 +130,6 @@ export async function reconcile(tx: Tx, store: Store, sku?: string) {
     FROM verified v WHERE o.id=v.id AND o.store_id=$1
       AND ((o.cost,o.fee) IS DISTINCT FROM (v.cost,v.fee)
         OR (o.reconciled_at IS NOT NULL) <> (v.cost IS NOT NULL AND v.fee IS NOT NULL))`,
-    [store.store_id, sku ?? null],
+    [store.store_id, typeof sku === "string" ? [sku] : (sku ?? null), titles ?? null],
   )
 }

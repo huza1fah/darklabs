@@ -76,6 +76,19 @@ export function configErrors(env: Settings): string[] {
     env.DARKLABS_EBAY_ADMIN_ID ||
     env.DARKLABS_EBAY_AGENCY_ID,
   )
+  if (env.DARKLABS_MAIL_KEY) {
+    const mail = env.DARKLABS_MAIL_KEY
+    const bytes = Buffer.from(mail, "base64")
+    if (
+      !managed ||
+      !strong(mail) ||
+      bytes.length !== 32 ||
+      bytes.toString("base64") !== mail ||
+      mail === env.DARKLABS_EBAY_KEY ||
+      secrets.includes(mail)
+    )
+      invalid("DARKLABS_MAIL_KEY")
+  }
   if (managed) {
     const key = env.DARKLABS_EBAY_KEY || ""
     if (!portalOnly || !live) invalid("in-app eBay setup requires an explicit production portal")

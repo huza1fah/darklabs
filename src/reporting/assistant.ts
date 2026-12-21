@@ -22,7 +22,12 @@ function coverage(d: Dashboard) {
 
 function profitLine(t: Totals) {
   if (t.profit !== null) {
-    return `After ${money(t.refunds)} in refunds, ${money(t.fees!)} in fees and ${money(t.costs!)} in product costs, reconciled profit was ${money(t.profit)}.`
+    const expenses = t.shipping + t.packaging + t.advertising
+    const coverage =
+      t.orders > 0
+        ? ` Shipping, packaging and advertising expenses were recorded for ${count(t.expensesRecorded)} of ${count(t.orders)} orders.`
+        : ""
+    return `Profit after recorded costs was ${money(t.profit)}. Deductions included ${money(t.refunds)} in refunds, ${money(t.fees!)} in fees, ${money(t.costs!)} in product costs${t.expensesRecorded ? " and " + money(expenses) + " in order expenses" : ""}.${coverage}`
   }
   const absent = [
     ...(t.withFees < t.orders ? [`fees for ${count(t.orders - t.withFees)}`] : []),

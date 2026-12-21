@@ -45,6 +45,7 @@ export type Feed = {
   error: string | null
 }
 export type Task = {
+  action_key: string | null
   id: string
   client_id: string
   title: string
@@ -101,9 +102,15 @@ export type Order = {
   cost: number | null
   fee: number | null
   reconciled_at: string | null
-  items: { sku: string; title: string; quantity: number; amount: number }[]
+  shipping: number | null
+  packaging: number | null
+  advertising: number | null
+  version: number
+  profit: number | null
+  items: { sku: string | null; title: string; quantity: number; amount: number }[]
 }
 export type Workspace = {
+  actions: import("./action-task").Signal[]
   user: User
   role: Role
   agency: Agency
@@ -122,6 +129,9 @@ export type Workspace = {
   internalClients: boolean
   portalOnly: boolean
   canInvite: boolean
+  mailEnabled: boolean
+  mailSetup: boolean
+  emailVerified: boolean
   clientId?: string
   storeId?: string
   dashboard: Dashboard | null

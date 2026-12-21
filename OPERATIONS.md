@@ -40,6 +40,18 @@ For an installation that starts without eBay or mail credentials, you can let on
    Protect and back up the encrypted `credentials.v1` and the separate server key in independent recovery locations. Both are needed to recover existing seller grants. Replacing an existing app or signing pair requires a controlled server migration preserving the original token encryption key. Never delete the credential file to restart setup. If signing setup is interrupted before the atomic rename, stop all writers and validate the original file before clearing a leftover `.credentials.v1.finance-pending` staging file.
 6. Connect only your own business, or ask each client owner to sign in and approve their store. An agency administrator must explicitly enroll as the owner of their own business before approval. A workspace already assigned to somebody else cannot be claimed this way. Monitor the worker heartbeat, imports and coverage as described below.
 
+## Email delivery and reports
+
+The managed installation can use **Settings → Email delivery**. Generate a separate 32-byte random key using `openssl rand -base64 32` and store it as `DARKLABS_MAIL_KEY` in the private deployment environment. Restart web and worker with the managed overlay. Leave both SMTP environment fields unset. The same designated installation admin can enter a verified sender address, choose a supported provider and verify the SMTP login with their current DarkLabs password. Login verification sends no message. The encrypted file `sender.v1` shares the private credentials directory. Back up this file and protect its independent key separately. Replacing the sender affects every agency on this installation.
+
+For other providers configure `SMTP_URL` and `SMTP_FROM` in the server environment. These take precedence and disable sender changes from the browser. A verified SMTP login alone does not establish inbox delivery. Confirm sender authorisation and delivery with a controlled mailbox before scheduling client emails.
+
+In **Team**, send or resend one-use invitations. A resend invalidates the previous link. New members verify mailbox ownership by accepting the emailed invitation. Existing users can request a ten-minute code from **Account settings**. Manual demo invitations do not verify an address.
+
+In **Reports**, choose a client, preview a PDF and open **Delivery settings**. Schedules start disabled. Select verified external owners or viewers and enable weekly delivery on Monday or monthly delivery on day one at 08:00 UTC. Each receives a separate email covering the previous complete period. The worker checks every five minutes. Reports include rule-based commentary, completed client-visible task counts and suggested objectives. Private task details, private notes and unpublished drafts stay out of emails.
+
+Review delivery history for retries and rejected mail. An uncertain SMTP handoff requires checking the provider logs before resending. Turning delivery off, changing the schedule or revoking a selected membership invalidates its queued work. After any database restore, inspect schedules and delivery history before starting the worker.
+
 ## Stage the release
 
 Run the following from the extracted project directory on the staging host. Substitute the actual hostname.

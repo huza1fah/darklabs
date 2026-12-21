@@ -8,6 +8,10 @@ const manifest = [
   ["001_schema.sql", "7379f4a370119b12e4bf2d3cd9a96b60260f1b8c5a421ad6e765659fe12654b8"],
   ["002_isolation.sql", "3d7af796e78fbcbe5a1df3ce7a65b8bc64be9d989ad84e26ab0e716998ef3ad5"],
   ["003_operations.sql", "bea2bbd1074e640dcc06c0cc9a5ef3ecf2abfbc933ea26dfc27578a2705a4cf0"],
+  ["004_profit.sql", "a3c3a87b78f798e8c68380a1638882a75280072a28b03684e04f1a296ddcd088"],
+  ["005_report_automation.sql", "7c807c72c5a1548f597b2a8f19a51f91ea96f72c29f6cd56041b0fabca991fc3"],
+  ["006_actions.sql", "ff05072dbd9c8c8939298ee6ab1be19972212b2f6fe2718dfc9e5cc98e10c018"],
+  ["007_title_costs.sql", "69ab5b10a6ee2616c8a44acc5d7c902a1ad4da7d7e11382cd6aef1f07c8208e2"],
 ] as const
 
 export type Connection = Tx & { exec(sql: string): Promise<void> }
@@ -80,7 +84,8 @@ export async function ensureSchema(tx: Connection, upgrade: boolean, embedded: b
         AND NOT EXISTS (
           SELECT FROM unnest(ARRAY['"user"','memberships','agencies','clients','stores',
             'connections','oauth_attempts','orders','order_items','finance_transactions','listings',
-            'costs','sync_history','reports','notes','tasks','invitations']) rel
+            'costs','sync_history','reports','notes','tasks','invitations','order_expenses',
+            'report_schedules','report_deliveries','title_costs']) rel
           WHERE NOT row_security_active(('public.' || rel)::regclass)
         )`)
     if (!check.rowCount) throw new Error("Unsafe database role or missing row security for " + role)

@@ -14,6 +14,10 @@ export type Totals = {
   refunds: number
   fees: number | null
   costs: number | null
+  shipping: number
+  packaging: number
+  advertising: number
+  expensesRecorded: number
   aov: number | null
   attention: number
   reconciled: number
@@ -57,6 +61,9 @@ export type Product = {
   stock: number | null
   price: number | null
   unitCost: number | null
+  allocatedSales: number
+  profit: number | null
+  expensesRecorded: number
 }
 
 export type Dashboard = {

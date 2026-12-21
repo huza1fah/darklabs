@@ -1,11 +1,12 @@
 import type { Tx } from "../db"
 import { percentageChange, period, shiftDate } from "./period"
+import { billable, expenseJoin, orderProfit } from "./profit"
 import type { Change, Dashboard, Product, Scope, Totals } from "./types"
 
 type Client = { id: string; name: string }
 type Store = Client & { clientId: string; lastSyncedAt: string | null }
 
-export const billable = "o.status not in ('cancelled', 'unpaid')"
+export { billable }
 
 /** Resolve permissions within withUser(), also when called outside an HTTP route.
  * A viewer receives published reports through the reports endpoint only.
@@ -54,22 +55,57 @@ export async function resolveScope(tx: Tx, scope: Scope) {
 
 type Resolved = Awaited<ReturnType<typeof resolveScope>>
 
-// Keep unsold inventory and historic sales for listings no longer in stock.
-const productQuery = `with sold as (
-       select i.client_id,i.store_id,i.sku,max(i.title) title,
-              sum(i.amount)::float8 sales,sum(i.quantity)::float8 units,
-              count(distinct i.order_id)::int orders
+// Allocate order-wide amounts in proportion to item sales, or units when
+// all items are free. Rounding successive cumulative shares makes each
+// order balance to the penny, including a negative net after a full refund.
+const allocate = (field: string) => `(round(${field}::numeric * cumulative / total_weight)
+             - round(${field}::numeric * (cumulative-weight) / total_weight))`
+
+const productQuery = `with lines as (
+       select i.client_id,i.store_id,i.order_id,i.sku,max(i.title) title,
+              sum(i.amount) sales,sum(i.quantity) units,
+              o.total, o.cost, ${orderProfit} as order_profit,
+              e.id is not null expense_recorded,
+              tc.unit_cost as title_cost,
+              sum(i.quantity)::numeric*coalesce(c.unit_cost,tc.unit_cost) as item_cost
          from orders o join order_items i on i.order_id=o.id and i.store_id=o.store_id
+         ${expenseJoin}
+         left join costs c on c.store_id=i.store_id and c.sku=i.sku
+         left join title_costs tc on i.sku is null and tc.store_id=i.store_id and tc.title=i.title
         where o.agency_id=$1 and o.store_id=any($2::text[]) and ${billable}
           and o.ordered_at >= $3::timestamptz and o.ordered_at < $4::timestamptz
-        group by i.client_id,i.store_id,i.sku,case when i.sku is null then i.title end
+        group by i.client_id,i.store_id,i.order_id,i.sku,case when i.sku is null then i.title end,
+                 o.id,e.id,c.unit_cost,tc.unit_cost
+     ), weighted as (
+       select lines.*,
+              case when sum(greatest(sales,0)) over w > 0 then greatest(sales,0) else units end weight,
+              case when count(*) over w = 1 then cost
+                   when bool_and(item_cost is not null) over w and sum(item_cost) over w = cost
+                   then item_cost end matched_cost
+         from lines window w as (partition by order_id)
+     ), shares as (
+       select weighted.*, order_profit + cost as proceeds,
+              sum(weight) over (partition by order_id) total_weight,
+              sum(weight) over (partition by order_id order by sku,title rows unbounded preceding) cumulative
+         from weighted
+     ), sold as (
+       select client_id,store_id,sku,max(title) title,max(title_cost) title_cost,
+              sum(sales)::float8 sales,sum(units)::float8 units,count(*)::int orders,
+              sum(${allocate("total")})::float8 allocated_sales,
+              count(*) filter (where expense_recorded)::int expenses_recorded,
+              case when bool_and(order_profit is not null and matched_cost is not null)
+                   then sum(${allocate("proceeds")} - matched_cost)::float8 end profit
+         from shares
+        group by client_id,store_id,sku,case when sku is null then title end
      ), inventory as (
        select client_id,store_id,sku,title,stock,price from listings
         where agency_id=$1 and store_id=any($2::text[])
      )
      select client_id "clientId", store_id "storeId",coalesce(sku,'') sku,
-            coalesce(l.title,s.title) title,l.stock,l.price, c.unit_cost "unitCost",
-            coalesce(s.sales,0) sales,coalesce(s.units,0) units,coalesce(s.orders,0) orders
+            coalesce(l.title,s.title) title,l.stock,l.price, coalesce(c.unit_cost,s.title_cost) "unitCost",
+            coalesce(s.sales,0) sales,coalesce(s.units,0) units,coalesce(s.orders,0) orders,
+            coalesce(s.allocated_sales,0) "allocatedSales",s.profit,
+            coalesce(s.expenses_recorded,0) "expensesRecorded"
        from sold s full join inventory l using (client_id,store_id,sku)
        left join (
          select client_id,store_id,sku,unit_cost from costs
@@ -111,6 +147,10 @@ type Bucket = {
   refunds: number
   fees: number
   costs: number
+  shipping: number
+  packaging: number
+  advertising: number
+  expenses_recorded: number
   with_fees: number
   costed: number
   reconciled: number
@@ -128,11 +168,16 @@ async function loadBuckets(tx: Tx, { storeIds, agencyId, window }: Resolved) {
             coalesce(sum(o.refund) filter(where ${billable}),0)::float8 refunds,
             coalesce(sum(o.fee) filter(where ${billable}),0)::float8 fees,
             coalesce(sum(o.cost) filter(where ${billable}),0)::float8 costs,
+            coalesce(sum(e.shipping) filter(where ${billable}),0)::float8 shipping,
+            coalesce(sum(e.packaging) filter(where ${billable}),0)::float8 packaging,
+            coalesce(sum(e.advertising) filter(where ${billable}),0)::float8 advertising,
+            count(e.id) filter(where ${billable})::int expenses_recorded,
             count(o.fee) filter(where ${billable})::int with_fees,
             count(o.cost) filter(where ${billable})::int costed,
             count(*) filter(where ${billable} and o.reconciled_at is not null
               and o.cost is not null and o.fee is not null)::int reconciled
        from orders o
+       ${expenseJoin}
       where o.agency_id=$1 and o.store_id=any($2::text[]) and (${billable} or o.needs_attention)
         and o.ordered_at >= $3::timestamptz and o.ordered_at < $4::timestamptz
       group by o.store_id,day`,
@@ -161,7 +206,11 @@ function summarize(rows: Bucket[], stores: Store[]): Totals {
     sales = 0,
     refunds = 0,
     fees = 0,
-    costs = 0
+    costs = 0,
+    shipping = 0,
+    packaging = 0,
+    advertising = 0,
+    expensesRecorded = 0
   let withFees = 0,
     costed = 0,
     reconciled = 0
@@ -172,11 +221,16 @@ function summarize(rows: Bucket[], stores: Store[]): Totals {
     refunds += b.refunds
     fees += b.fees
     costs += b.costs
+    shipping += b.shipping
+    packaging += b.packaging
+    advertising += b.advertising
+    expensesRecorded += b.expenses_recorded
     withFees += b.with_fees
     costed += b.costed
     reconciled += b.reconciled
   }
-  if (![sales, refunds, fees, costs, sales - refunds - fees - costs].every(Number.isSafeInteger)) {
+  const profit = sales - refunds - fees - costs - shipping - packaging - advertising
+  if (![sales, refunds, fees, costs, shipping, packaging, advertising, profit].every(Number.isSafeInteger)) {
     throw new RangeError("Total exceeds the precision supported for reporting.")
   }
   const lastSyncedAt = stores.reduce<string | null>(
@@ -189,6 +243,10 @@ function summarize(rows: Bucket[], stores: Store[]): Totals {
     attention,
     sales,
     refunds,
+    shipping,
+    packaging,
+    advertising,
+    expensesRecorded,
     withFees,
     costed,
     reconciled,
@@ -196,7 +254,7 @@ function summarize(rows: Bucket[], stores: Store[]): Totals {
     aov: orders > 0 ? Math.round(sales / orders) : null,
     fees: available && withFees === orders ? fees : null,
     costs: available && costed === orders ? costs : null,
-    profit: available && reconciled === orders ? sales - refunds - fees - costs : null,
+    profit: available && reconciled === orders ? profit : null,
   }
 }
 

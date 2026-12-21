@@ -13,6 +13,8 @@ export type Page =
   | "Clients"
   | "Orders"
   | "Products"
+  | "Profit"
+  | "Action centre"
   | "Tasks"
   | "Reports"
   | "Team"
@@ -35,6 +37,8 @@ export type Modal =
         | "coverage"
         | "connect"
         | "ebay-setup"
+        | "mail-setup"
+        | "cost-import"
         | "help"
         | "roles"
       store?: Store

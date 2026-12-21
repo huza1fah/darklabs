@@ -30,6 +30,8 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import {
   ArrowDown,
+  ChartNoAxesCombined,
+  ListChecks,
   ArrowUp,
   CornerDownLeft,
   FileChartColumn,
@@ -58,6 +60,8 @@ const pageIcons = {
   Clients: Users,
   Orders: ShoppingBag,
   Products: Package,
+  Profit: ChartNoAxesCombined,
+  "Action centre": ListChecks,
   Tasks: SquareCheckBig,
   Reports: FileChartColumn,
   Updates: MessagesSquare,

@@ -133,7 +133,7 @@ export function Metrics({ d }: { d: Dashboard }) {
               </span>
               {title}
               {key === "profit" && (
-                <Tip text="Reconciled sales less refunds, fees and product costs. View coverage.">
+                <Tip text="Sales less refunds, fees, product costs and recorded shipping, packaging and advertising. View coverage.">
                   <button aria-label="View profit coverage" onClick={() => show({ kind: "coverage" })}>
                     <Info size={14} />
                   </button>
@@ -628,6 +628,7 @@ export function Overview() {
               ["Refunds", d.totals.refunds],
               ["Fees", d.totals.fees],
               ["Product costs", d.totals.costs],
+              ["Other expenses recorded", d.totals.shipping + d.totals.packaging + d.totals.advertising],
               ["Net profit", d.totals.profit],
             ].map(([label, v]) => (
               <div key={label}>

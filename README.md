@@ -17,11 +17,14 @@ Open [localhost:3000](http://localhost:3000). No external credentials are requir
 
 1. **Overview** shows three clients. Select a date range, hover the sales chart, toggle the previous period and download a CSV. The 30-day sample contains 1,500 orders. Select 90 days to see how partial cost data affects profit.
 2. **Clients** opens the list of workspaces. Select a client for store status, performance, reports, tasks and private notes. Open **Orders** and select **Needs attention** to inspect order details.
-3. **Products** lets staff update a SKU cost. This recalculates every imported order containing that SKU in the same transaction. Enter a known zero only when the product actually cost nothing.
+3. **Products → Import costs** lets staff download a store template, preview a CSV and confirm changed rows. Use UTF-8 with headers `SKU,Unit cost GBP`, exact case-sensitive SKUs and decimal amounts like `12.35`. Use up to 500 rows and 30 KB per file. Leave out rows with unknown costs. A zero confirms a free product. Each edit recalculates imported orders containing the SKU in the same transaction.
 4. **Reports** lets operators generate a draft for one client and date range, edit it, then explicitly publish or withdraw it. Published reports can be downloaded as text. The assistant uses four read-only computations and templates. It has no third-party model, general database access or ability to change eBay.
 5. **Demo workspace** opens the account switcher. Alex is the admin. Jamie sees two assigned clients. Sam owns Forma Studio. Ella can read its published reports only. Robin belongs to a separate agency.
 6. **Add client** creates a workspace and one-use private invitation. In demo mode, copy the invitation into a separate private window, create a login with a fictitious email and confirm the business. The eBay button explains the remaining configuration. Demo mode cannot authorize a live seller.
 7. **Team** manages invitations and membership revocation. **Settings** manages the agency's identity, logo, favicon, support contact, legal URL, templates, assistant, weekly drafts and store limit.
+8. **Profit** compares daily profit and margins and breaks them down by order, product and store. Staff can record shipping, packaging and advertising expenses against each order. Exclude amounts already charged in eBay fees. The break-even calculator uses your own costs and fee assumptions.
+9. **Action centre** groups issues by store for agency staff. It flags sales down at least 25%, refunds of at least 10% of sales, stock of five or fewer, missing unit costs and reconciled losses. Sales drops require orders synced through the final day. Stock uses the latest inventory. Assign a private task to yourself or an authorised teammate. One open task can track a store issue across multiple periods.
+10. In **Reports** an admin can preview the preceding calendar week or month as a branded PDF. **Delivery settings** controls automated emails independently for each client. See [sender and delivery setup](OPERATIONS.md#email-delivery-and-reports).
 
 ## Production and staging
 
@@ -37,6 +40,8 @@ The default deployment uses one approved portal host. A verified alias can route
 
 Run `npm run domain:verify -- AGENCY_ID portal.partner.example` on the configured server. The first run prints a TXT challenge for the domain. Publish that record and repeat the command. A successful DNS lookup records the verified alias. Configure DNS and TLS on your ingress and route only `GET /` on that hostname to the app's `GET /api/portal`, preserving the incoming Host header. The application redirects to the configured central URL, never a user-entered destination. Remove the mapping and clear the verified domain in the database before releasing ownership of an alias.
 
+For order lines without an eBay SKU, use **Products** to assign costs by exact title or download a separate `Title,Unit cost GBP` CSV. Title costs only affect SKU-less lines in the selected store. This includes past and future orders. Only match by title when all variations sharing that exact title have the same unit cost. Lines with a SKU always use their SKU cost.
+
 ## Data and permissions
 
 | Role | Access |
@@ -48,7 +53,7 @@ Run `npm run domain:verify -- AGENCY_ID portal.partner.example` on the configure
 
 The browser sends filters. The server derives access from the signed-in session and applies it again in PostgreSQL. Member and worker transactions use non-owner roles. Operations that need owner privileges are isolated in server code. Use a dedicated database login and keep all credentials server-side.
 
-The reporting day is UTC. The comparison period immediately precedes the selected dates and has equal length. Currency is GBP. Sales exclude unpaid and cancelled orders. Refunds are applied to the original order period. Profit uses collected sales less refunds, known fees and product costs. It stays incomplete if any eligible order lacks reconciliation. This is product contribution before unallocated business overhead and taxes. SKU costs apply to historical as well as future orders. Keep old reports for comparison if historical cost lots matter.
+The reporting day is UTC. Dashboard comparisons use the preceding period of equal length. Calendar reports compare the previous complete week or month against the one before it. Currency is GBP. Sales exclude unpaid and cancelled orders. Profit deducts refunds, known fees, product costs and recorded expenses from sales in the original order period. Order-wide proceeds are allocated by item sales, falling back to units when all lines are free. Unreconciled orders keep profit incomplete. The coverage count distinguishes unentered expenses from explicit zeroes. Unallocated overhead and taxes are excluded. SKU costs apply to historical and future orders. Keep old reports for comparison if historical cost lots matter.
 
 Order changes target five-minute intervals. Inventory runs every 45 minutes, finance hourly, and reconciliation nightly. The initial history covers 89 days. Sales history outside the imported window can be incomplete. Inventory API listings exclude some listings made through other channels. The store page shows order freshness and separate operator feed history. A successful sync indicates the feed completed, not that all possible historical records exist.
 

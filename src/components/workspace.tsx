@@ -8,6 +8,9 @@ import {
   ChevronRight,
   ChevronsUpDown,
   Download,
+  Upload,
+  ChartNoAxesCombined,
+  ListChecks,
   Users,
   LayoutGrid,
   ShoppingBag,
@@ -64,6 +67,8 @@ const pages = {
   Clients: Users,
   Orders: ShoppingBag,
   Products: Package,
+  Profit: ChartNoAxesCombined,
+  "Action centre": ListChecks,
   Tasks: SquareCheckBig,
   Reports: FileChartColumn,
   Updates: MessagesSquare,
@@ -80,6 +85,8 @@ export function navigation(d: Workspace): Page[] {
     ...(staff ? ["Clients" as const] : []),
     "Orders",
     "Products",
+    "Profit",
+    ...(staff ? ["Action centre" as const] : []),
     "Tasks",
     "Reports",
     ...(d.agency.branding.assistant !== false ? ["Assistant" as const] : []),
@@ -96,7 +103,12 @@ function Side() {
   )
   const nav = (p: Page) => {
     const Icon = pages[p],
-      n = p === "Tasks" ? data.tasks.filter((t) => t.status !== "done").length : 0
+      n =
+        p === "Tasks"
+          ? data.tasks.filter((t) => t.status !== "done").length
+          : p === "Action centre"
+            ? data.actions.length
+            : 0
     return (
       <button
         key={p}
@@ -190,7 +202,8 @@ function Top({ toggle }: { toggle: () => void }) {
   const { data, staff, page, route, client, show, logout } = useApp()
   const alert =
     data.role !== "viewer" &&
-    (data.stores.some((s) => s.status === "reconnect") ||
+    (data.actions.length > 0 ||
+      data.stores.some((s) => s.status === "reconnect") ||
       !!data.dashboard?.totals.attention ||
       data.tasks.some((t) => t.status !== "done" && t.due_date && t.due_date <= today()))
   return (
@@ -280,7 +293,7 @@ function Heading() {
     stores = data.stores.filter((s) => s.client_id === client?.id)
   const filters = !["Team", "Settings", "Clients"].includes(page)
   const dated =
-    ["Overview", "Products", "Orders"].includes(page) ||
+    ["Overview", "Products", "Orders", "Profit", "Action centre"].includes(page) ||
     (page === "Assistant" && !!data.dashboard?.perStore.length)
   const label =
     page === "Overview"
@@ -380,7 +393,13 @@ function Heading() {
               <Choice onClick={() => show({ kind: "dates" })}>Custom dates</Choice>
             </Menu>
           )}
-          {dated && page !== "Assistant" && (
+          {staff && page === "Products" && data.stores.length > 0 && (
+            <Button variant="outline" onClick={() => show({ kind: "cost-import" })}>
+              <Upload />
+              Import costs
+            </Button>
+          )}
+          {dated && page !== "Assistant" && page !== "Action centre" && (
             <Button onClick={() => show({ kind: "export" })}>
               <Download />
               Export
@@ -509,12 +528,15 @@ export function WorkspaceApp() {
     if (!started.current) {
       started.current = true
       const p = new URLSearchParams(location.search)
-      const recoveryToken = new URLSearchParams(location.hash.slice(1)).get("reset")
+      const fragment = new URLSearchParams(location.hash.slice(1))
+      const recoveryToken = fragment.get("reset")
       if (recoveryToken) {
         history.replaceState(null, "", "/?signedout=1")
         setSignin({ reset: recoveryToken, recovery: true })
-      } else if (p.has("invite")) setSignin({ token: p.get("invite") || "invalid" })
-      else {
+      } else if (fragment.has("invite") || p.has("invite")) {
+        history.replaceState(null, "", "/?signedout=1")
+        setSignin({ token: fragment.get("invite") || p.get("invite") || "invalid" })
+      } else {
         load(locationNav(), true)
         if (p.has("ebay")) {
           p.get("ebay") === "connected"

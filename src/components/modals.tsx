@@ -29,6 +29,8 @@ import {
   type Modal,
 } from "./shared"
 import { ChangePassword } from "./change-password"
+import { CostImport } from "./cost-import"
+import { MailSetup, VerifyAddress } from "./mail-setup"
 import { EbaySetup } from "./ebay-setup"
 import { ConnectEbay } from "./connect-ebay"
 import { SearchDialog } from "./command-palette"
@@ -134,6 +136,10 @@ export function Modals({ modal: m }: { modal: Modal }) {
   )
   const d = data.dashboard
   switch (m.kind) {
+    case "cost-import":
+      return <CostImport />
+    case "mail-setup":
+      return <MailSetup />
     case "search":
       return <SearchDialog />
     case "roles":
@@ -165,6 +171,7 @@ export function Modals({ modal: m }: { modal: Modal }) {
             <span>{data.user.email}</span>
             <b>{data.agency.name}</b>
           </div>
+          {data.mailEnabled && <VerifyAddress />}
           {!data.demo && <ChangePassword email={data.user.email} />}
           {data.clients.map((c) => (
             <div className="item" key={c.id}>
@@ -195,6 +202,13 @@ export function Modals({ modal: m }: { modal: Modal }) {
       return box(
         "Notifications",
         <div className="picklist">
+          {!!data.actions.length && (
+            <button onClick={() => route("Action centre")}>
+              <ShieldCheck size={16} />
+              {data.actions.length} alerts in Action centre
+              <ArrowRight className="ml-auto" size={16} />
+            </button>
+          )}
           {offline.map((s) => (
             <button key={s.id} onClick={() => route("Stores", { clientId: s.client_id, storeId: "" })}>
               <Link2 size={16} />
@@ -216,7 +230,9 @@ export function Modals({ modal: m }: { modal: Modal }) {
               <small>Due {date(task.due_date!)}</small>
             </button>
           ))}
-          {!offline.length && !due.length && !d?.totals.attention && <Empty>You're up to date</Empty>}
+          {!data.actions.length && !offline.length && !due.length && !d?.totals.attention && (
+            <Empty>You're up to date</Empty>
+          )}
         </div>,
       )
     }
@@ -624,6 +640,13 @@ export function Modals({ modal: m }: { modal: Modal }) {
                 clientId: p.clientId,
                 storeId: p.storeId,
                 sku: p.sku,
+                ...(!p.sku
+                  ? {
+                      match: "title",
+                      title: p.title,
+                      confirmMatch: new FormData(e.currentTarget).has("confirmMatch"),
+                    }
+                  : {}),
                 cost: Math.round(Number(new FormData(e.currentTarget).get("cost")) * 100),
               },
               "Cost saved and orders reconciled",
@@ -641,14 +664,22 @@ export function Modals({ modal: m }: { modal: Modal }) {
               required
             />
           </Field>
+          {!p.sku && (
+            <label className="checkline">
+              <input type="checkbox" required name="confirmMatch" />
+              All variations sold under this exact title without a SKU have the same unit cost.
+            </label>
+          )}
           {footer("Save & reconcile")}
         </form>,
-        p.title + " · This cost will apply to all imported orders for this SKU, including past sales.",
+        p.title +
+          (p.sku
+            ? " · This cost will apply to all imported orders for this SKU, including past sales."
+            : " · eBay supplied no SKU. This applies to past and future sales with this exact title and no SKU in this store."),
       )
     }
     case "order": {
-      const o = m.order,
-        profit = o.reconciled_at ? o.total - o.refund - o.cost! - o.fee! : null
+      const o = m.order
       return box(
         "Order " + o.order_ref,
         <div className="flow">
@@ -670,11 +701,20 @@ export function Modals({ modal: m }: { modal: Modal }) {
               Refunds: o.refund,
               Fees: o.fee,
               "Product costs": o.cost,
-              "Net profit": profit,
+              Shipping: o.shipping,
+              Packaging: o.packaging,
+              Advertising: o.advertising,
+              "Profit after recorded costs": o.profit,
             }).map(([k, v]) => (
               <div className="item" key={k}>
                 <span>{k}</span>
-                <b>{v === null ? "Incomplete" : gbp(v)}</b>
+                <b>
+                  {v !== null
+                    ? gbp(v)
+                    : ["Shipping", "Packaging", "Advertising"].includes(k)
+                      ? "Unrecorded"
+                      : "Incomplete"}
+                </b>
               </div>
             ))}
           </div>
@@ -690,6 +730,7 @@ export function Modals({ modal: m }: { modal: Modal }) {
             "Recorded fees": d!.totals.withFees,
             "Recorded costs": d!.totals.costed,
             "Reconciled orders": d!.totals.reconciled,
+            "Extra expenses recorded": d!.totals.expensesRecorded,
           }).map(([k, n]) => (
             <div className="item" key={k}>
               <span>{k}</span>
@@ -706,7 +747,7 @@ export function Modals({ modal: m }: { modal: Modal }) {
             </div>
           ))}
         </div>,
-        "Profit uses imported orders with confirmed costs and fees, less refunds. Unallocated overheads and tax returns are excluded. Missing amounts stay incomplete.",
+        "Profit needs confirmed fees and product costs. It deducts refunds and any shipping, packaging and advertising you record. Unentered expenses and overheads are excluded.",
       )
     default:
       return null

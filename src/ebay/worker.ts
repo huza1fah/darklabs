@@ -1,4 +1,5 @@
 import { generateWeeklyDrafts } from "../reporting/weekly"
+import { sendDueReports } from "../reporting/automation"
 import { PgBoss } from "pg-boss"
 import { closeDb, initDb, poolSize } from "../db"
 import { config } from "./protocol"
@@ -62,6 +63,18 @@ async function main() {
     const result = await generateWeeklyDrafts()
     if (result.failed) throw new Error("Some weekly reports need to be retried.")
   })
+  const delivery = "report-delivery-" + env
+  await boss.createQueue(delivery, {
+    policy: "exclusive",
+    retryLimit: 2,
+    retryDelay: 60,
+    expireInSeconds: 1800,
+  })
+  await boss.schedule(delivery, "*/5 * * * *", null, { tz: "UTC" })
+  await boss.work(delivery, async ([job]) => {
+    await sendDueReports(AbortSignal.any([job.signal, shutdown.signal]))
+  })
+  await boss.send(delivery)
   console.info("eBay worker ready", env)
 }
 

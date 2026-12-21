@@ -40,6 +40,10 @@ import { Textarea } from "./ui/textarea"
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs"
 import { Badge } from "./ui/badge"
 import { ownsBusiness } from "./connect-ebay"
+import { ActionCentre } from "./action-centre"
+import { Profit } from "./profit"
+import { ReportSchedule } from "./report-schedule"
+import { MailSettings } from "./mail-setup"
 
 function Orders() {
   const { scope, show, attention, route, data } = useApp()
@@ -195,7 +199,7 @@ function Products() {
                 <td data-label="Product">
                   <span className="font-medium">{p.title}</span>
                   <small>
-                    {p.sku} · {data.stores.find((s) => s.id === p.storeId)?.name}
+                    {p.sku || "No SKU"} · {data.stores.find((s) => s.id === p.storeId)?.name}
                   </small>
                 </td>
                 <td data-label="Client">
@@ -205,7 +209,7 @@ function Products() {
                 <td data-label="Units sold">{num(p.units)}</td>
                 <td data-label="In stock">{p.stock ?? "—"}</td>
                 <td data-label="Unit cost">
-                  {staff && p.sku ? (
+                  {staff ? (
                     <button onClick={() => show({ kind: "cost", product: p })} className="link">
                       {p.unitCost === null ? "Add cost" : gbp(p.unitCost)}
                       <Pencil size={13} />
@@ -418,7 +422,7 @@ function Updates() {
 }
 
 function Team() {
-  const { data, show } = useApp()
+  const { data, show, mutate, busy } = useApp()
   return (
     <div className="stack">
       <section className="panel table-panel">
@@ -470,7 +474,12 @@ function Team() {
         </div>
         {!data.canInvite && (
           <p className="px-5 pb-4 muted">
-            New invitations are unavailable until email delivery is configured.
+            Configure email delivery to invite members.{" "}
+            {data.mailSetup && (
+              <button className="link" onClick={() => show({ kind: "mail-setup" })}>
+                Set up email
+              </button>
+            )}
           </p>
         )}
         {data.invitations.length ? (
@@ -495,6 +504,18 @@ function Team() {
                     </td>
                     <td data-label="Expires">{date(i.expires_at, true)}</td>
                     <td data-label="">
+                      {data.mailEnabled && (
+                        <Button
+                          disabled={busy}
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            mutate("invite", { email: i.email, role: i.role, clientId: i.client_id })
+                          }
+                        >
+                          Resend
+                        </Button>
+                      )}
                       <Button variant="outline" size="sm" onClick={() => show({ kind: "revoke", invite: i })}>
                         Revoke
                       </Button>
@@ -768,6 +789,7 @@ function Settings() {
         )
       }}
     >
+      {!data.demo && <MailSettings />}
       {data.ebaySetup && (
         <section className="panel padded flex flex-wrap items-center gap-4">
           <div className="min-w-0 flex-1 basis-52">
@@ -947,8 +969,12 @@ function Assistant() {
   )
 }
 export function Sections() {
-  const { page, scope } = useApp()
+  const { page, scope, data } = useApp()
   switch (page) {
+    case "Profit":
+      return <Profit key={query(scope)} />
+    case "Action centre":
+      return <ActionCentre key={query(scope)} />
     case "Assistant":
       return <Assistant key={query(scope)} />
     case "Orders":
@@ -958,7 +984,12 @@ export function Sections() {
     case "Tasks":
       return <Tasks />
     case "Reports":
-      return <Reports />
+      return (
+        <div className="stack">
+          {data.role === "admin" && <ReportSchedule key={scope.agencyId + ":" + scope.clientId} />}
+          <Reports />
+        </div>
+      )
     case "Team":
       return <Team />
     case "Settings":

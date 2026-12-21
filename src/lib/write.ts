@@ -265,12 +265,14 @@ export async function write(action: string, form: Record<string, unknown>, tx: T
       )
       break
     case "cost": {
+      const byTitle = form.match === "title"
       const store = id.parse(form.storeId),
-        sku = z
+        productKey = z
           .string()
           .max(256)
-          .refine((value) => !!value.trim(), "A product SKU is required.")
-          .parse(form.sku)
+          .refine((value) => !!value.trim(), "A product identifier is required.")
+          .parse(byTitle ? form.title : form.sku)
+      if (byTitle) check(!form.sku && form.confirmMatch === true, "Confirm the exact title match first.", 400)
       check(
         (
           await tx.query("select 1 from stores where agency_id=$1 and client_id=$2 and id=$3", [
@@ -282,21 +284,30 @@ export async function write(action: string, form: Record<string, unknown>, tx: T
       check(
         (
           await tx.query(
-            `select 1 where
+            byTitle
+              ? "select 1 from order_items where store_id=$1 and sku is null and title=$2 limit 1"
+              : `select 1 where
         exists(select 1 from listings where store_id=$1 and sku=$2)
         or exists(select 1 from order_items where store_id=$1 and sku=$2)`,
-            [store, sku],
+            [store, productKey],
           )
         ).rowCount,
         "Select an existing product in this store.",
         400,
       )
       await tx.query(
-        "insert into costs(agency_id,client_id,store_id,sku,unit_cost) values($1,$2,$3,$4,$5) on conflict(store_id,sku) do update set unit_cost=excluded.unit_cost",
-        [...group, store, sku, z.number().int().min(0).max(99999999).parse(form.cost)],
+        byTitle
+          ? "insert into title_costs(agency_id,client_id,store_id,title,unit_cost) values($1,$2,$3,$4,$5) on conflict(store_id,title) do update set unit_cost=excluded.unit_cost"
+          : "insert into costs(agency_id,client_id,store_id,sku,unit_cost) values($1,$2,$3,$4,$5) on conflict(store_id,sku) do update set unit_cost=excluded.unit_cost",
+        [...group, store, productKey, z.number().int().min(0).max(99999999).parse(form.cost)],
       )
       await restrictToStore(tx, agencyId, clientId, store)
-      await reconcile(tx, { agency_id: agencyId, client_id: clientId, store_id: store }, sku)
+      await reconcile(
+        tx,
+        { agency_id: agencyId, client_id: clientId, store_id: store },
+        byTitle ? undefined : productKey,
+        byTitle ? [productKey] : undefined,
+      )
       break
     }
     default:
