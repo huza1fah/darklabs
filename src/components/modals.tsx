@@ -29,6 +29,8 @@ import {
   type Modal,
 } from "./shared"
 import { ChangePassword } from "./change-password"
+import { EbaySetup } from "./ebay-setup"
+import { ConnectEbay } from "./connect-ebay"
 import { SearchDialog } from "./command-palette"
 import { DateRangePicker } from "./date-range-picker"
 import { taskStates } from "./sections"
@@ -49,7 +51,7 @@ function download(blob: Blob, name: string) {
 }
 export function Modals({ modal: m }: { modal: Modal }) {
   const { data, show, scope, page, route, switchRole, staff, mutate, busy, client } = useApp()
-  const workspaceOnly = data.portalOnly && !data.canInvite
+  const workspaceOnly = data.internalClients
   const existing = m.kind === "report" || m.kind === "view-report" ? m.report : undefined
   const [selected, select] = useState(existing?.client_id || scope.clientId || data.clients[0]?.id || "")
   const [role, setRole] = useState<Role>(data.clients.length ? "operator" : "admin")
@@ -592,19 +594,21 @@ export function Modals({ modal: m }: { modal: Modal }) {
         date(r.period_start, true) + " – " + date(r.period_end, true),
       )
     }
+    case "ebay-setup":
+      return box(
+        "eBay app settings",
+        <EbaySetup />,
+        "Manage the production connection for this installation.",
+      )
     case "connect":
       return box(
-        m.store ? "Reconnect eBay" : "Connect eBay",
-        data.ebay ? (
-          footer("Continue to eBay", () => mutate("connect", { storeId: m.store?.id }))
-        ) : (
-          <Button onClick={close}>Got it</Button>
-        ),
-        data.ebay
-          ? "You'll sign in on eBay to approve access for " + client?.name + "."
-          : data.demo
-            ? "This demo uses sample stores. Live connections require PostgreSQL and eBay developer credentials on the hosted portal."
-            : "The agency needs to configure the eBay integration before you can connect.",
+        m.store ? "Reconnect eBay" : data.ebaySetup && !data.ebay ? "Set up eBay" : "Connect eBay",
+        <ConnectEbay store={m.store} />,
+        m.store
+          ? "Sign in to the original seller account to renew access."
+          : data.ebaySetup && !data.ebay
+            ? "Register your app before connecting a seller account."
+            : "Choose where to import your seller data.",
       )
     case "cost": {
       const p = m.product

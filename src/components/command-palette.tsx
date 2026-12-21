@@ -80,7 +80,7 @@ type CommandItem = {
 function useCommands(): [string, CommandItem[]][] {
   const { data, page, client, route, show } = useApp()
   const clients = new Map(data.clients.map((c) => [c.id, c.name]))
-  const firstClient = data.role === "admin" && !clients.size && (data.canInvite || data.portalOnly)
+  const firstClient = data.role === "admin" && !clients.size && (data.canInvite || data.internalClients)
   return [
     [
       "Clients",

@@ -1,4 +1,6 @@
 import { after, before, test } from "node:test"
+import { randomBytes } from "node:crypto"
+import { resolve } from "node:path"
 import assert from "node:assert/strict"
 import { GET, POST } from "../app/api/platform/[action]/route"
 import { POST as auth } from "../app/api/auth/[...all]/route"
@@ -65,6 +67,8 @@ async function signIn(email: string, password = demoPassword) {
 
 before(async () => {
   delete process.env.DATABASE_URL
+  delete process.env.DARKLABS_EBAY_DIR
+  delete process.env.DARKLABS_EBAY_KEY
   delete process.env.SMTP_URL
   delete process.env.SMTP_FROM
   delete process.env.BETTER_AUTH_SECRET
@@ -538,4 +542,155 @@ test("only portal-only admins without mail can edit their own clients without lo
     if (previous === undefined) delete process.env.DARKLABS_PORTAL_ONLY
     else process.env.DARKLABS_PORTAL_ONLY = previous
   }
+})
+
+test("owner enrollment requires an admin and explicit consent, and refuses occupied workspaces", async () => {
+  const { admin, owner, operator, viewer } = cookies
+  const claim = { ...primary, name: "My business", confirmOwner: true }
+  const actor = (await workspace(admin)).user
+  await withAdmin(async (tx) => {
+    await tx.query(
+      `insert into clients(id,agency_id,name,contact_email,business_confirmed) values
+        ('claimed','darklabs','Confirmed',null,true),
+        ('addressed','darklabs','Other contact','other@example.org',false),
+        ('occupied','darklabs','Existing member',null,false),
+        ('invited','darklabs','Awaiting invitation',null,false),
+        ('linked','darklabs','Existing store',null,false),
+        ('unclaimed','darklabs','No contact',null,false),
+        ('matching','darklabs','My contact',upper($1),false)`,
+      [actor.email],
+    )
+    await tx.query(
+      "insert into memberships(agency_id,client_id,user_id,role) values('darklabs','occupied',$1,'viewer')",
+      [actor.id],
+    )
+    await tx.query(
+      `insert into invitations(agency_id,client_id,email,role,token_hash,expires_at,invited_by)
+       values('darklabs','invited','new@example.org','owner',$1,now()+interval '1 day',$2)`,
+      [randomBytes(32).toString("hex"), actor.id],
+    )
+    await tx.query("insert into stores(agency_id,client_id,name) values('darklabs','linked','Existing')")
+  })
+  const before = await workspace(admin)
+  await expectStatus(post("own-business", "", claim), 401)
+  for (const cookie of [owner, operator, viewer]) {
+    await expectStatus(post("own-business", cookie, { ...claim, userId: actor.id, role: "admin" }), 403)
+  }
+  for (const patch of [
+    { name: " " },
+    { confirmOwner: undefined },
+    { confirmOwner: false },
+    { confirmOwner: "true" },
+    { clientId: false },
+  ])
+    await expectStatus(post("own-business", admin, { ...claim, ...patch }), 400)
+  await expectStatus(post("own-business", admin, { ...claim, agencyId: "harbour" }), 403)
+  await expectStatus(post("own-business", admin, { ...claim, clientId: "sail" }), 403)
+  for (const clientId of ["claimed", "addressed", "occupied", "invited", "linked", "form"]) {
+    await expectStatus(post("own-business", admin, { ...claim, clientId }), 409)
+  }
+  assert.deepEqual((await workspace(admin)).clients, before.clients)
+  for (const clientId of ["unclaimed", "matching"]) {
+    const body = { ...claim, clientId }
+    const result = await (await expectStatus(post("own-business", admin, body))).json()
+    assert.deepEqual(result, { ok: true, clientId })
+    await expectStatus(post("own-business", admin, body), 409)
+    const after = await workspace(admin)
+    const client = after.clients.find((c) => c.id === clientId)!
+    assert.equal(client.contact_email, actor.email)
+    assert.equal(client.name, claim.name)
+    assert.equal(client.business_confirmed, true)
+    const members = after.people.filter((m) => m.client_id === clientId)
+    assert.equal(members.length, 1)
+    assert.equal(members[0].user_id, actor.id)
+    assert.equal(members[0].role, "owner")
+  }
+})
+
+function setTestEnv(env: Record<string, string>) {
+  const previous = Object.keys(env).map((key) => [key, process.env[key]] as const)
+  Object.assign(process.env, env)
+  return () => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  }
+}
+
+test("managed eBay agencies without mail can still create and edit internal clients", async (t) => {
+  t.after(
+    setTestEnv({
+      NODE_ENV: "production",
+      DARKLABS_STAGE: "production",
+      DARKLABS_DEMO: "0",
+      DARKLABS_PORTAL_ONLY: "1",
+      DARKLABS_EBAY_DIR: resolve("unused-" + randomBytes(16).toString("hex")),
+      DARKLABS_EBAY_KEY: randomBytes(32).toString("base64"),
+      EBAY_ENV: "production",
+      EBAY_TOKEN_KEY: randomBytes(32).toString("base64"),
+    }),
+  )
+  const { admin } = cookies
+  await expectStatus(post("client-only", admin, { ...primary, name: "Managed client" }))
+  const data = await workspace(admin)
+  assert.ok(data.internalClients && !data.portalOnly && !data.canInvite)
+  const clientId = data.clients.find((c) => c.name === "Managed client")!.id
+  await expectStatus(post("edit-client", admin, { ...primary, clientId, name: "Renamed" }))
+  await expectStatus(
+    post("invite", admin, { ...primary, clientId, role: "owner", email: "new@example.org" }),
+    503,
+  )
+})
+
+test("a signed-in admin can start eBay consent only for a business they explicitly own", async (t) => {
+  const { admin, owner } = cookies
+  const actor = (await workspace(admin)).user
+  const other = (await workspace(owner, form)).user
+  const claim = {
+    ...primary,
+    clientId: "",
+    name: " My shop ",
+    confirmOwner: true,
+    userId: other.id,
+    email: other.email,
+    role: "operator",
+  }
+  const { clientId, ok } = await (await expectStatus(post("own-business", admin, claim))).json()
+  assert.ok(ok && clientId)
+  const target = { ...primary, clientId, userId: other.id }
+  const data = await workspace(admin, { ...primary, clientId })
+  const client = data.clients.find((c) => c.id === clientId)!
+  assert.equal(data.role, "admin")
+  assert.equal(client.name, "My shop")
+  assert.equal(client.contact_email, actor.email)
+  assert.equal(client.business_confirmed, true)
+  await expectStatus(post("connect", admin, target), 409)
+  // Keep the open, isolated PGlite session. Only generate the consent URL and save the attempt.
+  t.mock.method(globalThis, "fetch", () => {
+    throw new Error("Unexpected network request")
+  })
+  t.after(
+    setTestEnv({
+      DATABASE_URL: "postgres://unused.invalid/test",
+      DARKLABS_PORTAL_ONLY: "0",
+      EBAY_ENV: "sandbox",
+      EBAY_CLIENT_ID: "test-client",
+      EBAY_CLIENT_SECRET: randomBytes(32).toString("hex"),
+      EBAY_RUNAME: "test-return",
+      EBAY_TOKEN_KEY: randomBytes(32).toString("base64"),
+    }),
+  )
+  await expectStatus(post("connect", admin, { ...form, userId: other.id, role: "owner" }), 403)
+  await expectStatus(post("connect", owner, target), 403)
+  await expectStatus(post("connect", admin, { ...target, agencyId: "harbour" }), 403)
+  await expectStatus(post("connect", admin, { ...target, storeId: "north-uk" }), 403)
+  const { url } = await (await expectStatus(post("connect", admin, target))).json()
+  assert.equal(new URL(url).hostname, "auth.sandbox.ebay.com")
+  const { rows } = await withAdmin((tx) =>
+    tx.query("select user_id,agency_id,store_id from oauth_attempts where client_id=$1", [clientId]),
+  )
+  assert.deepEqual(rows, [{ user_id: actor.id, agency_id: primary.agencyId, store_id: null }])
+  await withAdmin((tx) => tx.query("update clients set business_confirmed=false where id=$1", [clientId]))
+  await expectStatus(post("connect", admin, target), 403)
 })

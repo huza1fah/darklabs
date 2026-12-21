@@ -91,9 +91,12 @@ async function readNotification(req: Request) {
   }
 }
 
-export async function ebayDeletion(req: Request): Promise<Response> {
-  const token = process.env.EBAY_DELETION_TOKEN
-  const endpoint = process.env.EBAY_DELETION_URL
+export async function ebayDeletion(
+  req: Request,
+  challenge?: { token: string; endpoint: string },
+): Promise<Response> {
+  const token = challenge?.token ?? process.env.EBAY_DELETION_TOKEN
+  const endpoint = challenge?.endpoint ?? process.env.EBAY_DELETION_URL
   if (!token || !/^[\w-]{32,80}$/.test(token) || !endpoint?.startsWith("https://")) {
     return new Response(null, { status: 503 })
   }

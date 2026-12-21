@@ -72,7 +72,13 @@ export function SignIn({
         })
         if (!invite.existing) await login(email, password)
         window.location.replace("/?" + query({ agencyId: res.agencyId, clientId: res.clientId }))
-      } else window.location.replace(brand ? "/?agencyId=" + encodeURIComponent(brand.id) : "/")
+      } else {
+        const page = new URLSearchParams(location.search).get("page")
+        const destination = new URL("/", location.origin)
+        if (brand) destination.searchParams.set("agencyId", brand.id)
+        if (page === "Stores" || page === "Settings") destination.searchParams.set("page", page)
+        window.location.replace(destination.href)
+      }
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)

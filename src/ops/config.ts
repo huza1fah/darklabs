@@ -70,10 +70,30 @@ export function configErrors(env: Settings): string[] {
   ].filter(Boolean)
   if (new Set(secrets).size !== secrets.length) invalid("use independent secrets for each service")
   const portalOnly = env.DARKLABS_PORTAL_ONLY === "1"
+  const managed = Boolean(
+    env.DARKLABS_EBAY_DIR ||
+    env.DARKLABS_EBAY_KEY ||
+    env.DARKLABS_EBAY_ADMIN_ID ||
+    env.DARKLABS_EBAY_AGENCY_ID,
+  )
+  if (managed) {
+    const key = env.DARKLABS_EBAY_KEY || ""
+    if (!portalOnly || !live) invalid("in-app eBay setup requires an explicit production portal")
+    if (env.DARKLABS_EBAY_DIR !== "/run/darklabs-ebay") invalid("DARKLABS_EBAY_DIR")
+    if (
+      !strong(key) ||
+      Buffer.from(key, "base64").length !== 32 ||
+      Buffer.from(key, "base64").toString("base64") !== key ||
+      secrets.includes(key)
+    )
+      invalid("DARKLABS_EBAY_KEY")
+    for (const id of ["DARKLABS_EBAY_ADMIN_ID", "DARKLABS_EBAY_AGENCY_ID"])
+      if (!z.uuid().safeParse(env[id]).success) invalid(id)
+  }
   if (env.DARKLABS_PORTAL_ONLY && !portalOnly && env.DARKLABS_PORTAL_ONLY !== "0")
     invalid("DARKLABS_PORTAL_ONLY (0 or 1)")
   if (portalOnly) {
-    if (env.DARKLABS_SERVICE === "worker") invalid("worker disabled in portal-only mode")
+    if (env.DARKLABS_SERVICE === "worker" && !managed) invalid("worker disabled in portal-only mode")
     if (Object.entries(env).some(([name, value]) => name.startsWith("EBAY_") && value))
       invalid("remove all EBAY_* settings in portal-only mode")
   } else {

@@ -117,6 +117,8 @@ export type Workspace = {
   invitations: Invitation[]
   demo: boolean
   ebay: boolean
+  ebaySetup: boolean
+  internalClients: boolean
   portalOnly: boolean
   canInvite: boolean
   clientId?: string

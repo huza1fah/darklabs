@@ -96,6 +96,32 @@ test("portal-only preserves live safeguards and validates optional SMTP as a pai
   ])
     assert(configErrors({ ...portal, ...patch }).length)
 })
+test("in-app eBay setup requires the protected mount, distinct key and designated production admin", () => {
+  const { DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL } = deployment()
+  const env = {
+    DATABASE_URL,
+    BETTER_AUTH_SECRET,
+    BETTER_AUTH_URL,
+    DARKLABS_PORTAL_ONLY: "1",
+    DARKLABS_SERVICE: "worker",
+    DARKLABS_EBAY_ADMIN_ID: "bee478e8-47d8-4688-9fa0-7a8eda1b2a84",
+    DARKLABS_EBAY_AGENCY_ID: "754af3c3-783d-4608-9233-cb2854ccaf64",
+    DARKLABS_EBAY_DIR: "/run/darklabs-ebay",
+    DARKLABS_EBAY_KEY: randomBytes(32).toString("base64"),
+  }
+  assert.deepEqual(configErrors(env), [])
+  for (const patch of [
+    { DARKLABS_EBAY_DIR: "/tmp" },
+    { DARKLABS_EBAY_KEY: "" },
+    { DARKLABS_EBAY_ADMIN_ID: "" },
+    { DARKLABS_EBAY_AGENCY_ID: "*" },
+    { DARKLABS_STAGE: "staging" },
+    { EBAY_CLIENT_SECRET: key() },
+    { DARKLABS_PORTAL_ONLY: "0" },
+    { BETTER_AUTH_SECRET: env.DARKLABS_EBAY_KEY },
+  ])
+    assert.ok(configErrors({ ...env, ...patch }).length)
+})
 test("staging uses sandbox keys with opt-in mail and signed finance", () => {
   const env = {
     ...deployment(),

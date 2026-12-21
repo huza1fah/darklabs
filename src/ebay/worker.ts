@@ -3,9 +3,18 @@ import { PgBoss } from "pg-boss"
 import { closeDb, initDb, poolSize } from "../db"
 import { config } from "./protocol"
 import { attachWorkers } from "./queue"
+import { isManaged, loadManaged } from "./managed"
+import { setTimeout as delay } from "node:timers/promises"
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error("The eBay worker requires PostgreSQL.")
+  if (isManaged()) {
+    await initDb()
+    if (!(await loadManaged())) {
+      console.info("eBay worker waiting for administrator setup.")
+      while (!(await loadManaged())) await delay(8000)
+    }
+  }
   const { env } = config()
   await initDb()
   const boss = new PgBoss({

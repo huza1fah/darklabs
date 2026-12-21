@@ -1,7 +1,8 @@
 import { z } from "zod"
-import { restrictToStore, type Tx } from "@/db"
+import { restrictToStore, withAdmin, type Tx } from "@/db"
 import { reconcile } from "@/ebay/data"
-import { type Access, body, check, email, id, Problem, title } from "./server"
+import { isManaged } from "@/ebay/managed"
+import { type Access, body, check, email, id, lockMemberships, Problem, title } from "./server"
 import { period } from "@/reporting/period"
 import { availability } from "./availability"
 
@@ -28,12 +29,70 @@ const branding = z.object({
 const status = z.enum(["todo", "in_progress", "done"])
 const required = (count: number) => check(count, "That record could not be found.", 404)
 
+// Ordinary dashboard roles cannot grant memberships. This transaction grants
+// only the authenticated agency admin an owner role for their own business.
+export async function ownBusiness(userId: string, agencyId: string, form: Record<string, unknown>) {
+  const target = form.clientId == null || form.clientId === "" ? null : id.parse(form.clientId)
+  return withAdmin(async (tx) => {
+    await lockMemberships(tx, agencyId)
+    const {
+      rows: [actor],
+    } = await tx.query<{ email: string }>(
+      `select u.email from memberships m join "user" u on u.id=m.user_id
+       where m.agency_id=$1 and m.user_id=$2 and m.role='admin' for update of m,u`,
+      [agencyId, userId],
+    )
+    check(actor)
+    check(form.confirmOwner === true, "Confirm that you own this business.", 400)
+    const name = title.parse(form.name)
+    await tx.query("select set_config('darklabs.user_id',$1,true)", [userId])
+    let clientId = target
+    if (clientId) {
+      check(
+        (
+          await tx.query("select 1 from clients where agency_id=$1 and id=$2 for update", [
+            agencyId,
+            clientId,
+          ])
+        ).rowCount,
+      )
+      const updated = await tx.query(
+        `update clients set name=$3,contact_email=$4,business_confirmed=true
+         where agency_id=$1 and id=$2 and not business_confirmed
+           and (contact_email is null or lower(contact_email)=lower($4))
+           and not exists (select 1 from memberships where agency_id=$1 and client_id=$2)
+           and not exists (select 1 from invitations where agency_id=$1 and client_id=$2
+                           and accepted_at is null and expires_at>clock_timestamp())
+           and not exists (select 1 from stores where agency_id=$1 and client_id=$2)`,
+        [agencyId, clientId, name, actor.email],
+      )
+      check(updated.rowCount, "This workspace cannot be claimed. Create a new business instead.", 409)
+    } else {
+      const created = await tx.query<{ id: string }>(
+        "insert into clients(agency_id,name,contact_email,business_confirmed) values($1,$2,$3,true) returning id",
+        [agencyId, name, actor.email],
+      )
+      clientId = created.rows[0].id
+    }
+    await tx.query("insert into memberships(agency_id,client_id,user_id,role) values($1,$2,$3,'owner')", [
+      agencyId,
+      clientId,
+      userId,
+    ])
+    return { ok: true, clientId }
+  })
+}
+
 export async function write(action: string, form: Record<string, unknown>, tx: Tx, ctx: Access) {
   const { staff, agencyId, clientId, role, user } = ctx
   if (action === "client-only" || action === "edit-client") {
     check(role === "admin")
     const { portalOnly, canInvite } = availability()
-    check(portalOnly && !canInvite, "Refresh the page to use the current invitation settings.", 409)
+    check(
+      !canInvite && (portalOnly || isManaged()),
+      "Refresh the page to use the current invitation settings.",
+      409,
+    )
     const name = title.parse(form.name)
     const address = form.email == null || form.email === "" ? null : email.parse(form.email)
     if (action === "edit-client") {

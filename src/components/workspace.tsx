@@ -92,7 +92,7 @@ export function navigation(d: Workspace): Page[] {
 function Side() {
   const { data, staff, page, route, client, show } = useApp()
   const main = navigation(data).filter(
-    (p) => !["Team", "Settings"].includes(p) && (!staff || !["Updates", "Stores"].includes(p)),
+    (p) => !["Team", "Settings"].includes(p) && (!staff || p !== "Updates"),
   )
   const nav = (p: Page) => {
     const Icon = pages[p],
@@ -133,7 +133,7 @@ function Side() {
             <div className="side-rule" />
             <div className="nav-heading">
               Clients
-              {data.role === "admin" && (data.canInvite || data.portalOnly) && (
+              {data.role === "admin" && (data.canInvite || data.internalClients) && (
                 <button aria-label="Add client" onClick={() => show({ kind: "client" })}>
                   <Plus size={16} />
                 </button>
@@ -386,7 +386,7 @@ function Heading() {
               Export
             </Button>
           )}
-          {action && (action !== "client" || data.canInvite || data.portalOnly) && (
+          {action && (action !== "client" || data.canInvite || data.internalClients) && (
             <Button onClick={() => show({ kind: action })}>
               <Plus />
               {

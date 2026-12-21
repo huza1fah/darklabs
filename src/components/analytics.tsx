@@ -499,7 +499,7 @@ export function ClientTable({ full = false }: { full?: boolean }) {
               const editable =
                 full &&
                 data.role === "admin" &&
-                data.portalOnly &&
+                data.internalClients &&
                 !data.canInvite &&
                 !c.business_confirmed &&
                 !data.people.some((m) => m.client_id === c.id) &&
@@ -578,7 +578,7 @@ export function ClientTable({ full = false }: { full?: boolean }) {
         {!rows.length && (
           <Empty>
             No clients yet.{" "}
-            {data.role === "admin" && (data.canInvite || data.portalOnly) && (
+            {data.role === "admin" && (data.canInvite || data.internalClients) && (
               <Button onClick={() => show({ kind: "client" })}>Add your first client</Button>
             )}
           </Empty>

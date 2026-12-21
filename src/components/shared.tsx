@@ -34,6 +34,7 @@ export type Modal =
         | "profile"
         | "coverage"
         | "connect"
+        | "ebay-setup"
         | "help"
         | "roles"
       store?: Store

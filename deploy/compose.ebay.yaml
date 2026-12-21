@@ -1,0 +1,15 @@
+# Optional. Requires the explicit production portal configuration and an empty
+# private directory owned by the image's node user (uid 1000, permissions 0700).
+services:
+  web:
+    environment: &managed
+      DARKLABS_EBAY_DIR: /run/darklabs-ebay
+      DARKLABS_EBAY_KEY: ${DARKLABS_EBAY_KEY:?Set an independent base64 32 byte key}
+      DARKLABS_EBAY_ADMIN_ID: ${DARKLABS_EBAY_ADMIN_ID:?Set the platform admin ID}
+      DARKLABS_EBAY_AGENCY_ID: ${DARKLABS_EBAY_AGENCY_ID:?Set the platform agency ID}
+    volumes:
+      - ${DARKLABS_EBAY_MOUNT:?Set the credentials directory}:/run/darklabs-ebay
+  worker:
+    environment: *managed
+    volumes:
+      - ${DARKLABS_EBAY_MOUNT:?Set the credentials directory}:/run/darklabs-ebay:ro

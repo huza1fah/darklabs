@@ -39,6 +39,7 @@ import { Input } from "./ui/input"
 import { Textarea } from "./ui/textarea"
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs"
 import { Badge } from "./ui/badge"
+import { ownsBusiness } from "./connect-ebay"
 
 function Orders() {
   const { scope, show, attention, route, data } = useApp()
@@ -514,8 +515,32 @@ function Team() {
 function Stores() {
   const { data, client, show, route, staff } = useApp()
   const list = data.stores.filter((s) => !client || s.client_id === client.id)
+  const canStart = data.role === "admin" || data.role === "owner"
   return (
     <div className="stack">
+      {canStart && (
+        <section className="panel padded flex flex-wrap items-center gap-4">
+          <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+            <Link2 size={22} />
+          </div>
+          <div className="min-w-0 flex-1 basis-52">
+            <h2>eBay stores</h2>
+            <p className="muted mt-1 text-sm">
+              {data.ebay
+                ? "Approve each seller account separately on eBay."
+                : data.ebaySetup
+                  ? "Set up your eBay app once, then connect a seller account."
+                  : data.demo
+                    ? "Sample stores are shown in this demo."
+                    : "Your platform administrator needs to complete eBay setup."}
+            </p>
+          </div>
+          <Button onClick={() => show({ kind: "connect" })}>
+            <Plus />
+            Connect eBay
+          </Button>
+        </section>
+      )}
       {list.map((s) => (
         <section className="panel padded flow" key={s.id}>
           <div className="flex items-center gap-3 flex-wrap">
@@ -527,7 +552,7 @@ function Stores() {
             {data.portalOnly
               ? "eBay imports are paused. Performance figures reflect the last completed sync."
               : s.status === "reconnect"
-                ? staff
+                ? !ownsBusiness(data, s.client_id)
                   ? "The client owner must renew eBay access."
                   : "Renew eBay access to resume imports."
                 : s.status === "connected"
@@ -568,7 +593,7 @@ function Stores() {
               View performance
               <ArrowRight />
             </Button>
-            {!data.portalOnly && !staff && s.status !== "importing" && (
+            {!data.portalOnly && ownsBusiness(data, s.client_id) && s.status !== "importing" && (
               <Button
                 variant={s.status === "reconnect" ? "default" : "outline"}
                 onClick={() => show({ kind: "connect", store: s })}
@@ -583,19 +608,11 @@ function Stores() {
       {!list.length && (
         <section className="panel">
           <Empty>
-            {data.portalOnly
-              ? "eBay connections and automatic imports are unavailable on this portal."
+            {canStart
+              ? "No stores connected yet. Your imports and connection status will appear here."
               : "Waiting for the client owner to connect eBay"}
           </Empty>
         </section>
-      )}
-      {!staff && !data.portalOnly && (
-        <div>
-          <Button onClick={() => show({ kind: "connect" })}>
-            <Plus />
-            Connect another store
-          </Button>
-        </div>
       )}
     </div>
   )
@@ -662,7 +679,7 @@ export function Onboarding() {
 }
 
 function Settings() {
-  const { data, mutate, busy } = useApp(),
+  const { data, mutate, busy, show } = useApp(),
     a = data.agency,
     b = a.branding
   return (
@@ -689,6 +706,22 @@ function Settings() {
         )
       }}
     >
+      {data.ebaySetup && (
+        <section className="panel padded flex flex-wrap items-center gap-4">
+          <div className="min-w-0 flex-1 basis-52">
+            <h2>eBay integration</h2>
+            <p className="muted mt-1 text-sm">
+              {data.ebay
+                ? "App credentials saved. Manage seller accounts in Stores."
+                : "Register the callback and add your production app keys."}
+            </p>
+          </div>
+          <Button type="button" variant="outline" onClick={() => show({ kind: "ebay-setup" })}>
+            <Link2 />
+            {data.ebay ? "View eBay setup" : "Set up eBay"}
+          </Button>
+        </section>
+      )}
       <section className="panel padded flow">
         <h2>Brand identity</h2>
         <div className="form-grid">

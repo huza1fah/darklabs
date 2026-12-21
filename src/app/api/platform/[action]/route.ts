@@ -4,10 +4,11 @@ import { availability } from "@/lib/availability"
 import { currentUser } from "@/db/auth"
 import { initDemo, access, check, failure, json, input, id, lockMemberships } from "@/lib/server"
 import { invite, invitation, deliver } from "@/lib/invites"
-import { write } from "@/lib/write"
+import { ownBusiness, write } from "@/lib/write"
 import { read } from "@/lib/read"
 import { download } from "@/lib/download"
 import { EbayError, startEbay } from "@/ebay"
+import { isManaged, loadManaged } from "@/ebay/managed"
 
 export const runtime = "nodejs"
 type Params = { params: Promise<{ action: string }> }
@@ -31,6 +32,7 @@ export async function GET(request: Request, { params }: Params) {
         brand: await portal(query.get("portal")),
       })
     if (!user) return json({ error: "Please sign in.", demo: isDemo() }, 401)
+    if (action === "workspace" && isManaged()) await loadManaged()
     if (action === "export") return await download(user, query, request.signal)
     return await withUser(
       user.id,
@@ -59,7 +61,9 @@ export async function POST(request: Request, { params }: Params) {
     const user = await currentUser(request.headers)
     if (action === "accept") return json(await invitation(id.parse(form.token), form, user))
     check(user, "Please sign in.", 401)
+    if (isManaged()) await loadManaged()
     const agencyId = id.parse(form.agencyId)
+    if (action === "own-business") return json(await ownBusiness(user.id, agencyId, form))
     const client = form.clientId ? id.parse(form.clientId) : undefined
     if (action === "connect") {
       const storeId = form.storeId ? id.parse(form.storeId) : undefined
@@ -67,7 +71,14 @@ export async function POST(request: Request, { params }: Params) {
         user.id,
         async (tx) => {
           const ctx = await access(tx, user, agencyId, id.parse(client), storeId)
-          check(ctx.role === "owner")
+          if (ctx.role === "admin") {
+            const owner = await tx.query(
+              `select 1 from memberships m join clients c on c.agency_id=m.agency_id and c.id=m.client_id
+               where m.agency_id=$1 and m.client_id=$2 and m.user_id=$3 and m.role='owner' and c.business_confirmed`,
+              [agencyId, client, user.id],
+            )
+            check(owner.rowCount)
+          } else check(ctx.role === "owner")
         },
         { snapshot: true },
       )

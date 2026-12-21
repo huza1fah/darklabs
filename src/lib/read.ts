@@ -1,6 +1,6 @@
 import { type Tx, isDemo } from "@/db"
 import { type Access, check, json, Problem } from "./server"
-import { availability } from "./availability"
+import { availability, canManageEbay } from "./availability"
 import { type Workspace, dateBefore, today } from "./models"
 import { getDashboard, assistant } from "@/reporting"
 import { period } from "@/reporting/period"
@@ -75,7 +75,7 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       delete agency.branding.reportTemplate
       for (const client of clients) delete client.contact_email
     }
-    const { portalOnly, canInvite } = availability()
+    const { portalOnly, canInvite, internalClients } = availability()
     const result: Workspace = {
       user,
       agency,
@@ -94,6 +94,8 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       dashboard,
       demo: isDemo(),
       portalOnly,
+      internalClients,
+      ebaySetup: role === "admin" && canManageEbay(user.id, agencyId),
       canInvite,
       ebay: !portalOnly && !isDemo() && ebayConfigured(),
     }
