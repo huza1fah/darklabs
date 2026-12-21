@@ -28,6 +28,7 @@ import {
   relative,
   type Modal,
 } from "./shared"
+import { ChangePassword } from "./change-password"
 import { SearchDialog } from "./command-palette"
 import { DateRangePicker } from "./date-range-picker"
 import { taskStates } from "./sections"
@@ -48,6 +49,7 @@ function download(blob: Blob, name: string) {
 }
 export function Modals({ modal: m }: { modal: Modal }) {
   const { data, show, scope, page, route, switchRole, staff, mutate, busy, client } = useApp()
+  const workspaceOnly = data.portalOnly && !data.canInvite
   const existing = m.kind === "report" || m.kind === "view-report" ? m.report : undefined
   const [selected, select] = useState(existing?.client_id || scope.clientId || data.clients[0]?.id || "")
   const [role, setRole] = useState<Role>(data.clients.length ? "operator" : "admin")
@@ -161,6 +163,7 @@ export function Modals({ modal: m }: { modal: Modal }) {
             <span>{data.user.email}</span>
             <b>{data.agency.name}</b>
           </div>
+          {!data.demo && <ChangePassword email={data.user.email} />}
           {data.clients.map((c) => (
             <div className="item" key={c.id}>
               <ClientName id={c.id} />
@@ -258,16 +261,21 @@ export function Modals({ modal: m }: { modal: Modal }) {
     case "client":
       return box(
         "Add client",
-        <form className="flow" onSubmit={submit("client")}>
+        <form
+          className="flow"
+          onSubmit={workspaceOnly ? submit("client-only", "Client workspace created") : submit("client")}
+        >
           <Field label="Business name">
             <Input name="name" required maxLength={160} placeholder="Company name" />
           </Field>
-          <Field label="Client owner email">
-            <Input type="email" required name="email" placeholder="owner@example.com" />
+          <Field label={workspaceOnly ? "Contact email (optional)" : "Client owner email"}>
+            <Input type="email" required={!workspaceOnly} name="email" placeholder="owner@example.com" />
           </Field>
-          {footer("Create & invite")}
+          {footer(workspaceOnly ? "Create workspace" : "Create & invite")}
         </form>,
-        "Create a private workspace and an invitation for the store owner.",
+        workspaceOnly
+          ? "Only your team will have access. Invite the client owner from Team once email delivery is set up."
+          : "Create a private workspace and an invitation for the store owner.",
       )
     case "invite":
       return box(

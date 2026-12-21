@@ -1,5 +1,6 @@
 import { isDemo, withUser } from "@/db"
 import { portal } from "@/lib/portal"
+import { availability } from "@/lib/availability"
 import { currentUser } from "@/db/auth"
 import { initDemo, access, check, failure, json, input, id, lockMemberships } from "@/lib/server"
 import { invite, invitation, deliver } from "@/lib/invites"
@@ -71,6 +72,7 @@ export async function POST(request: Request, { params }: Params) {
         { snapshot: true },
       )
       check(!isDemo(), "Connecting a live eBay store requires the configured server.", 409)
+      check(!availability().portalOnly, "eBay connections are unavailable on this portal.", 409)
       return json({
         url: await startEbay(user.id, id.parse(client), storeId),
       })

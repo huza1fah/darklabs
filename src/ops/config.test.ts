@@ -37,6 +37,7 @@ test("release gate rejects unsafe or incomplete production settings without prin
     { EBAY_DELETION_URL: "https://other.example.org" },
     { EBAY_TOKEN_KEY: env.BETTER_AUTH_SECRET },
     { SMTP_FROM: "" },
+    { SMTP_URL: "", SMTP_FROM: "" },
     { BETTER_AUTH_URL: "http://localhost" },
     { DATABASE_URL: "postgres://owner:secret@remote.example/db" },
     { NODE_TLS_REJECT_UNAUTHORIZED: "0" },
@@ -46,6 +47,54 @@ test("release gate rejects unsafe or incomplete production settings without prin
     assert(errors.length > 0)
     assert(!JSON.stringify(errors).includes(env.BETTER_AUTH_SECRET!))
   }
+})
+test("portal-only requires an explicit opt-in, no eBay settings and no worker", () => {
+  const full = deployment()
+  const portal: Settings = { ...full, DARKLABS_PORTAL_ONLY: "1" }
+  for (const name of Object.keys(portal)) {
+    if (name.startsWith("EBAY_") || name.startsWith("SMTP_")) delete portal[name]
+  }
+  assert.deepEqual(configErrors(portal), [])
+  assert.deepEqual(
+    configErrors({ ...portal, EBAY_ENV: "", EBAY_CLIENT_ID: "", SMTP_FROM: "", SMTP_URL: "" }),
+    [],
+  )
+  assert.deepEqual(configErrors({ ...full, DARKLABS_PORTAL_ONLY: "0", DARKLABS_SERVICE: "worker" }), [])
+  assert(configErrors({ ...portal, DARKLABS_SERVICE: "worker" }).some((issue) => issue.includes("worker")))
+  assert(configErrors({ ...full, DARKLABS_PORTAL_ONLY: "1" }).length)
+  assert(configErrors({ ...full, DARKLABS_PORTAL_ONLY: "true" }).length)
+  for (const flag of [undefined, "0", "true"]) {
+    const issues = configErrors({ ...portal, DARKLABS_PORTAL_ONLY: flag })
+    assert(issues.includes("EBAY_CLIENT_ID"))
+    assert(issues.includes("SMTP_URL"))
+  }
+  for (const [name, value] of Object.entries(full)) {
+    if (!name.startsWith("EBAY_")) continue
+    const errors = configErrors({ ...portal, [name]: value })
+    assert(errors.length > 0)
+    assert(!JSON.stringify(errors).includes(value!))
+  }
+})
+test("portal-only preserves live safeguards and validates optional SMTP as a pair", () => {
+  const { DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, SMTP_URL, SMTP_FROM } = deployment()
+  const portal = { DATABASE_URL, BETTER_AUTH_SECRET, BETTER_AUTH_URL, DARKLABS_PORTAL_ONLY: "1" }
+  assert.deepEqual(configErrors({ ...portal, SMTP_URL, SMTP_FROM }), [])
+  for (const patch of [
+    { SMTP_URL },
+    { SMTP_FROM },
+    { SMTP_URL: "http://mail.example.org", SMTP_FROM },
+    { SMTP_URL, SMTP_FROM: "invalid" },
+    { DARKLABS_DEMO: "1" },
+    { PGLITE_DIR: "data" },
+    { ADMIN_PASSWORD: key() },
+    { NODE_TLS_REJECT_UNAUTHORIZED: "0" },
+    { DATABASE_URL: "postgres://owner:secret@remote.example/db" },
+    { DATABASE_URL: "postgres://owner:" + BETTER_AUTH_SECRET + "@db.example/app?sslmode=verify-full" },
+    { BETTER_AUTH_SECRET: "weak" },
+    { BETTER_AUTH_URL: "https://localhost" },
+    { APP_HOST: "other.example.org" },
+  ])
+    assert(configErrors({ ...portal, ...patch }).length)
 })
 test("staging uses sandbox keys with opt-in mail and signed finance", () => {
   const env = {

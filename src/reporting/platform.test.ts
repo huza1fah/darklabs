@@ -5,6 +5,7 @@ import { POST as auth } from "../app/api/auth/[...all]/route"
 import { closeDb, withAdmin } from "../db"
 import { demoPassword } from "../lib/server"
 import { deliver, invitationMode } from "../lib/invites"
+import { generateWeeklyDrafts } from "./weekly"
 import nodemailer from "nodemailer"
 import { dateBefore, today, type Persona, type Workspace } from "../lib/models"
 
@@ -429,4 +430,61 @@ test("branding and feature limits belong to the agency and sign-out ends access"
     ),
   )
   await expectStatus(get("workspace", other), 401)
+})
+
+test("portal-only agencies can add clients without creating access, email links or scheduled work", async () => {
+  const { admin, operator, owner } = cookies
+  const previous = process.env.DARKLABS_PORTAL_ONLY
+  process.env.DARKLABS_PORTAL_ONLY = "1"
+  try {
+    // Reuse the isolated, already-open in-memory database and signed test sessions.
+    assert.equal((await workspace(admin)).canInvite, true)
+    process.env.DARKLABS_DEMO = "0"
+    const before = await workspace(admin)
+    assert.ok(before.portalOnly && !before.canInvite && !before.ebay)
+    const client = { ...primary, name: "Internal workspace", email: "owner@internal.example" }
+    await expectStatus(post("client-only", operator, client), 403)
+    await expectStatus(post("invite", admin, { ...client, role: "admin" }), 503)
+    await expectStatus(post("client", admin, client), 503)
+    await expectStatus(post("connect", owner, form), 409)
+    await expectStatus(
+      post("brand", admin, {
+        ...primary,
+        name: "DarkLabs",
+        color: "#123456",
+        logo: "",
+        branding: {
+          support: "",
+          legal: "",
+          favicon: "",
+          assistant: true,
+          storeLimit: 1,
+          reportTemplate: "",
+          inviteTemplate: "",
+          weeklyDrafts: true,
+        },
+      }),
+      409,
+    )
+    assert.equal((await generateWeeklyDrafts()).created, 0)
+    const result = await (await expectStatus(post("client-only", admin, client))).json()
+    assert.deepEqual(result, { ok: true })
+    const after = await workspace(admin)
+    assert.equal(after.clients.length, before.clients.length + 1)
+    const created = after.clients.find((c) => c.name === client.name)!
+    assert.equal(created.contact_email, client.email)
+    assert.equal(created.business_confirmed, false)
+    assert.ok(!after.people.some((m) => m.client_id === created.id))
+    assert.ok(!after.invitations.some((i) => i.client_id === created.id))
+    await expectStatus(get("workspace", owner, { clientId: created.id }), 403)
+    await expectStatus(post("client-only", admin, { ...primary, name: "No contact yet" }))
+    assert.equal(
+      (await workspace(admin)).clients.find((c) => c.name === "No contact yet")?.contact_email,
+      null,
+    )
+  } finally {
+    process.env.DARKLABS_DEMO = "1"
+    if (previous === undefined) delete process.env.DARKLABS_PORTAL_ONLY
+    else process.env.DARKLABS_PORTAL_ONLY = previous
+  }
 })

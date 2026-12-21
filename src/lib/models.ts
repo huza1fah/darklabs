@@ -24,7 +24,7 @@ export type Portal = Pick<Agency, "id" | "name" | "brand_color" | "logo_url" | "
 export type Client = {
   id: string
   name: string
-  contact_email: string
+  contact_email: string | null
   avatar_color: string
   business_confirmed: boolean
 }
@@ -117,6 +117,8 @@ export type Workspace = {
   invitations: Invitation[]
   demo: boolean
   ebay: boolean
+  portalOnly: boolean
+  canInvite: boolean
   clientId?: string
   storeId?: string
   dashboard: Dashboard | null

@@ -11,6 +11,23 @@ Use separate hosts, databases, mail settings and eBay keysets for staging and pr
 - Register the [eBay callbacks and deletion endpoint](src/ebay/README.md) on that same origin. Obtain seller consent, finance signing credentials and a real sender account. Check domain verification, SPF, DKIM and DMARC with the mail provider.
 - Protect host access, container inspection, backups and secret files. Compose injects secrets at runtime. A host administrator can read them. Keep a separate encrypted recovery copy of the eBay token key, auth secret, signing keys and database credentials. Do not paste configuration into a ticket, chat, CI output or image layer.
 
+## Portal deployment without seller connections
+
+For a new agency awaiting eBay credentials, use the following commands instead of the full release instructions below. This keeps production login, PostgreSQL and HTTPS checks enabled. Set neither demo mode nor any `EBAY_*` variables. The portal accepts a complete SMTP pair but can start without it. Without mail, admins can create private client workspaces. Email recovery, invitations and new client logins remain unavailable. Use **Account menu → Account settings → Change password** to change a signed-in user's password. This requires the current password and signs out other sessions.
+
+```sh
+npm run config:init -- portal.example.org production --portal-only
+docker compose --env-file .env.deploy build web
+docker compose --env-file .env.deploy up -d --no-build --wait web
+# Run only the bootstrap command from "Bootstrap one agency" below.
+# On a dedicated host, start the bundled Caddy proxy.
+docker compose --env-file .env.deploy up -d --no-build --wait proxy
+```
+
+On a host with an existing proxy, omit the last command. Create the external network with `docker network create darklabs-edge`, attach the proxy to it in its own deployment, and include `-f compose.yaml -f deploy/compose.edge.yaml` before each Compose subcommand above. Route the public HTTPS origin to `darklabs-web:3000` using the protections in [deploy/Caddyfile](deploy/Caddyfile). Keep its admin endpoint private. Only accept visitor IP headers from known proxy networks. No DarkLabs port needs to be published on the host.
+
+Monitor `/api/health/ready` and `/api/health/live`. Leave the worker stopped. Its health endpoint returns 503 by design. Seller sync and weekly scheduling remain unavailable. To enable them later, preserve the existing database and auth secrets, add the full marketplace and mail configuration below, unset `DARKLABS_PORTAL_ONLY`, verify configuration and start both `web` and `worker`. Check all three health probes. Avoid switching an existing installation with active sellers to portal-only mode because it would interrupt imports and deletion processing.
+
 ## Stage the release
 
 Run the following from the extracted project directory on the staging host. Substitute the actual hostname.
@@ -56,7 +73,7 @@ docker compose --env-file .env.deploy up -d --no-build --wait
 docker compose --env-file .env.deploy ps -a
 ```
 
-Remove the bootstrap file after successful setup. Transfer the initial login privately and have the owner set a fresh password via recovery. Reusing an existing admin email or agency name is rejected. Run the bootstrap command alone with a new email and name for another agency. No new deployment is needed.
+Remove the bootstrap file after successful setup. Transfer the initial login privately and have the owner set a fresh password in Account settings. Reusing an existing admin email or agency name is rejected. Run the bootstrap command alone with a new email and name for another agency. No new deployment is needed.
 
 ## Verify the rollout
 

@@ -319,6 +319,46 @@ test("Invitation identity rolls back with its transaction, public signup stays d
   assert.equal(await currentUser(headers), null)
 })
 
+test("Password changes require the current password and replace all sessions, including the requesting session", async () => {
+  const { POST } = await import("../app/api/auth/[...all]/route")
+  const email = "change@example.org"
+  const password = "Test-Current-Password"
+  const newPassword = "Test-New-Password"
+  const user = await createUser("Change", email, password)
+  const post = (path: string, data: object, cookie = "") =>
+    POST(
+      new Request("http://localhost:3000/api/auth/" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin: "http://localhost:3000", cookie },
+        body: JSON.stringify(data),
+      }),
+    )
+  const session = (response: Response) => response.headers.get("set-cookie")!.split(";")[0]
+  const change = { currentPassword: password, newPassword, revokeOtherSessions: false }
+  assert.equal((await post("change-password", change)).status, 404)
+  // Use the test's existing in-memory adapter while exercising the non-demo handler.
+  await getAuth()
+  process.env.DARKLABS_DEMO = "0"
+  try {
+    const cookie = session(await post("sign-in/email", { email, password }))
+    const other = session(await post("sign-in/email", { email, password }))
+    assert.equal((await post("change-password", change)).ok, false)
+    assert.equal(
+      (await post("change-password", { ...change, currentPassword: "incorrect" }, cookie)).ok,
+      false,
+    )
+    assert.deepEqual(await currentUser(new Headers({ cookie })), user)
+    const result = await post("change-password", change, cookie)
+    assert.equal(result.status, 200)
+    for (const token of [other, cookie]) assert.equal(await currentUser(new Headers({ cookie: token })), null)
+    assert.deepEqual(await currentUser(new Headers({ cookie: session(result) })), user)
+    assert.equal((await post("sign-in/email", { email, password })).ok, false)
+    assert.ok((await post("sign-in/email", { email, password: newPassword })).ok)
+  } finally {
+    process.env.DARKLABS_DEMO = "1"
+  }
+})
+
 test("A password reset uses a hashed, expiring, single-use token and revokes existing sessions", async () => {
   const auth = await getAuth()
   const options = (await auth.$context).options.emailAndPassword!

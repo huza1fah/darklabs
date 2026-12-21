@@ -1,0 +1,10 @@
+# Add a private connection to an existing reverse proxy. Start web, omit proxy.
+services:
+  web:
+    networks:
+      darklabs-edge:
+        aliases: [darklabs-web]
+networks:
+  darklabs-edge:
+    name: darklabs-edge
+    external: true

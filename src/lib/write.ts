@@ -3,6 +3,7 @@ import { restrictToStore, type Tx } from "@/db"
 import { reconcile } from "@/ebay/data"
 import { type Access, body, check, email, id, Problem, title } from "./server"
 import { period } from "@/reporting/period"
+import { availability } from "./availability"
 
 const url = z.union([
   z.literal(""),
@@ -15,7 +16,7 @@ const url = z.union([
     }, "Use a secure public URL without credentials."),
 ])
 const branding = z.object({
-  weeklyDrafts: z.boolean().default(false),
+  weeklyDrafts: z.boolean().optional(),
   support: z.union([email, z.literal("")]),
   legal: url,
   favicon: url,
@@ -29,9 +30,26 @@ const required = (count: number) => check(count, "That record could not be found
 
 export async function write(action: string, form: Record<string, unknown>, tx: Tx, ctx: Access) {
   const { staff, agencyId, clientId, role, user } = ctx
+  if (action === "client-only") {
+    check(role === "admin")
+    const { portalOnly, canInvite } = availability()
+    check(portalOnly && !canInvite, "Refresh the page to use the current invitation settings.", 409)
+    const address = form.email ? email.parse(form.email) : null
+    await tx.query("insert into clients (agency_id,name,contact_email) values ($1,$2,$3)", [
+      agencyId,
+      title.parse(form.name),
+      address,
+    ])
+    return
+  }
   if (action === "brand") {
     check(role === "admin")
     const b = branding.parse(form.branding)
+    if (availability().portalOnly) {
+      check(!b.weeklyDrafts, "Scheduled reports are unavailable without the background worker.", 409)
+      // Keep the agency's preference while its worker is paused.
+      delete b.weeklyDrafts
+    }
     const updated = await tx.query(
       "update agencies set name=$2,logo_url=$3,brand_color=$4,branding=branding||$5::jsonb where id=$1",
       [

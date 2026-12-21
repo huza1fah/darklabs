@@ -65,6 +65,7 @@ async function configureAuth() {
       customRules: {
         "/sign-in/email": { window: 60, max: 10 },
         "/request-password-reset": { window: 300, max: 4 },
+        "/change-password": { window: 300, max: 6 },
         "/reset-password": { window: 300, max: 10 },
       },
     },

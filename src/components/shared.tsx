@@ -186,6 +186,9 @@ export function Logo({ client, size = 30 }: { client?: Client; size?: number }) 
   )
 }
 export function Status({ status }: { status: Store["status"] }) {
+  const { data } = useApp()
+  if (data.portalOnly)
+    return <span className="pill pending">{status === "pending" ? "eBay unavailable" : "Sync paused"}</span>
   return (
     <span className={"pill " + status}>
       <i />

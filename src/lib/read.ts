@@ -1,5 +1,6 @@
 import { type Tx, isDemo } from "@/db"
 import { type Access, check, json, Problem } from "./server"
+import { availability } from "./availability"
 import { type Workspace, dateBefore, today } from "./models"
 import { getDashboard, assistant } from "@/reporting"
 import { period } from "@/reporting/period"
@@ -74,6 +75,7 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       delete agency.branding.reportTemplate
       for (const client of clients) delete client.contact_email
     }
+    const { portalOnly, canInvite } = availability()
     const result: Workspace = {
       user,
       agency,
@@ -91,7 +93,9 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       invitations,
       dashboard,
       demo: isDemo(),
-      ebay: !isDemo() && ebayConfigured(),
+      portalOnly,
+      canInvite,
+      ebay: !portalOnly && !isDemo() && ebayConfigured(),
     }
     return json(result)
   }

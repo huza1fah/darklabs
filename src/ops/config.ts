@@ -61,19 +61,6 @@ export function configErrors(env: Settings): string[] {
   if (env.APP_HOST && url?.hostname !== env.APP_HOST)
     invalid("APP_HOST and BETTER_AUTH_URL must use the same hostname")
   if (!strong(env.BETTER_AUTH_SECRET)) invalid("BETTER_AUTH_SECRET")
-  for (const name of ["EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_RUNAME"]) {
-    if (!env[name] || /\s|placeholder|replace[-_]?me|changeme/i.test(env[name]!)) invalid(name)
-  }
-  if (env.EBAY_ENV !== (live ? "production" : "sandbox")) invalid("EBAY_ENV must match DARKLABS_STAGE")
-  if (
-    !strong(env.EBAY_TOKEN_KEY) ||
-    Buffer.from(env.EBAY_TOKEN_KEY!, "base64").length !== 32 ||
-    Buffer.from(env.EBAY_TOKEN_KEY!, "base64").toString("base64") !== env.EBAY_TOKEN_KEY
-  )
-    invalid("EBAY_TOKEN_KEY (base64 of 32 random bytes)")
-  const token = env.EBAY_DELETION_TOKEN || ""
-  if (!strong(token) || !/^[A-Za-z0-9_-]{32,80}$/.test(token)) invalid("EBAY_DELETION_TOKEN")
-  if (!url || env.EBAY_DELETION_URL !== url.origin + "/api/ebay/deletion") invalid("EBAY_DELETION_URL")
   const secrets = [
     env.BETTER_AUTH_SECRET,
     env.EBAY_TOKEN_KEY,
@@ -82,21 +69,43 @@ export function configErrors(env: Settings): string[] {
     db?.password,
   ].filter(Boolean)
   if (new Set(secrets).size !== secrets.length) invalid("use independent secrets for each service")
-  if (live || env.EBAY_SIGNING_KEY_JWE || env.EBAY_SIGNING_PRIVATE_KEY) {
-    if (!env.EBAY_SIGNING_KEY_JWE || /\s/.test(env.EBAY_SIGNING_KEY_JWE)) invalid("EBAY_SIGNING_KEY_JWE")
-    try {
-      const key = createPrivateKey({
-        key: Buffer.from(env.EBAY_SIGNING_PRIVATE_KEY || "", "base64"),
-        format: "der",
-        type: "pkcs8",
-      })
-      if (!["ed25519", "rsa"].includes(key.asymmetricKeyType || ""))
-        invalid("EBAY_SIGNING_PRIVATE_KEY (Ed25519 or RSA)")
-    } catch {
-      invalid("EBAY_SIGNING_PRIVATE_KEY (base64 PKCS#8 DER)")
+  const portalOnly = env.DARKLABS_PORTAL_ONLY === "1"
+  if (env.DARKLABS_PORTAL_ONLY && !portalOnly && env.DARKLABS_PORTAL_ONLY !== "0")
+    invalid("DARKLABS_PORTAL_ONLY (0 or 1)")
+  if (portalOnly) {
+    if (env.DARKLABS_SERVICE === "worker") invalid("worker disabled in portal-only mode")
+    if (Object.entries(env).some(([name, value]) => name.startsWith("EBAY_") && value))
+      invalid("remove all EBAY_* settings in portal-only mode")
+  } else {
+    for (const name of ["EBAY_CLIENT_ID", "EBAY_CLIENT_SECRET", "EBAY_RUNAME"]) {
+      if (!env[name] || /\s|placeholder|replace[-_]?me|changeme/i.test(env[name]!)) invalid(name)
+    }
+    if (env.EBAY_ENV !== (live ? "production" : "sandbox")) invalid("EBAY_ENV must match DARKLABS_STAGE")
+    if (
+      !strong(env.EBAY_TOKEN_KEY) ||
+      Buffer.from(env.EBAY_TOKEN_KEY!, "base64").length !== 32 ||
+      Buffer.from(env.EBAY_TOKEN_KEY!, "base64").toString("base64") !== env.EBAY_TOKEN_KEY
+    )
+      invalid("EBAY_TOKEN_KEY (base64 of 32 random bytes)")
+    const token = env.EBAY_DELETION_TOKEN || ""
+    if (!strong(token) || !/^[A-Za-z0-9_-]{32,80}$/.test(token)) invalid("EBAY_DELETION_TOKEN")
+    if (!url || env.EBAY_DELETION_URL !== url.origin + "/api/ebay/deletion") invalid("EBAY_DELETION_URL")
+    if (live || env.EBAY_SIGNING_KEY_JWE || env.EBAY_SIGNING_PRIVATE_KEY) {
+      if (!env.EBAY_SIGNING_KEY_JWE || /\s/.test(env.EBAY_SIGNING_KEY_JWE)) invalid("EBAY_SIGNING_KEY_JWE")
+      try {
+        const key = createPrivateKey({
+          key: Buffer.from(env.EBAY_SIGNING_PRIVATE_KEY || "", "base64"),
+          format: "der",
+          type: "pkcs8",
+        })
+        if (!["ed25519", "rsa"].includes(key.asymmetricKeyType || ""))
+          invalid("EBAY_SIGNING_PRIVATE_KEY (Ed25519 or RSA)")
+      } catch {
+        invalid("EBAY_SIGNING_PRIVATE_KEY (base64 PKCS#8 DER)")
+      }
     }
   }
-  if (live || env.SMTP_URL || env.SMTP_FROM) {
+  if ((live && !portalOnly) || env.SMTP_URL || env.SMTP_FROM) {
     try {
       smtpOptions(env.SMTP_URL || "")
     } catch {

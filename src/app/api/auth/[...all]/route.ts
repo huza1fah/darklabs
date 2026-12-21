@@ -7,6 +7,16 @@ const login = z.object({ email: z.email().max(254), password: z.string().min(1).
 const requests = new Map<string, z.ZodType>([
   ["/api/auth/sign-in/email", login],
   ["/api/auth/sign-out", z.object({})],
+  [
+    "/api/auth/change-password",
+    z
+      .object({
+        currentPassword: z.string().min(1).max(128),
+        newPassword: z.string().min(10).max(128),
+      })
+      .refine((v) => v.currentPassword !== v.newPassword, "Choose a different password.")
+      .transform((v) => ({ ...v, revokeOtherSessions: true })),
+  ],
   ["/api/auth/request-password-reset", z.object({ email: z.email().max(254).toLowerCase() })],
   [
     "/api/auth/reset-password",
@@ -20,6 +30,7 @@ async function route(r: Request) {
     const schema = requests.get(path)
     if (r.method === "GET" ? path !== "/api/auth/get-session" : !schema)
       return new Response(null, { status: 404 })
+    if (path === "/api/auth/change-password" && isDemo()) return new Response(null, { status: 404 })
     if (path.endsWith("reset-password") || path.endsWith("password-reset")) {
       if (isDemo() || !process.env.SMTP_URL || !process.env.SMTP_FROM)
         return json({ error: "Password recovery is unavailable." }, 404)

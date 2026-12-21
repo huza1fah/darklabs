@@ -11,21 +11,22 @@ x-app: &app
   stop_grace_period: 40s
   environment: &runtime
     DARKLABS_STAGE: ${DARKLABS_STAGE:-production}
+    DARKLABS_PORTAL_ONLY: "${DARKLABS_PORTAL_ONLY:-0}"
     DARKLABS_PRIVATE_DB: "1"
     APP_HOST: ${APP_HOST:?Set APP_HOST}
     DATABASE_URL: postgresql://darklabs_owner:${DB_PASSWORD:?Set DB_PASSWORD}@db:5432/darklabs
     DB_POOL_MAX: ${DB_POOL_MAX:-10}
     BETTER_AUTH_URL: ${BETTER_AUTH_URL:?Set BETTER_AUTH_URL}
     BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET}
-    EBAY_ENV: ${EBAY_ENV:-production}
+    EBAY_ENV: ${EBAY_ENV:-${EBAY_CLIENT_ID:+production}}
     EBAY_CLIENT_ID: ${EBAY_CLIENT_ID:-}
     EBAY_CLIENT_SECRET: ${EBAY_CLIENT_SECRET:-}
     EBAY_RUNAME: ${EBAY_RUNAME:-}
-    EBAY_TOKEN_KEY: ${EBAY_TOKEN_KEY:?Set EBAY_TOKEN_KEY}
+    EBAY_TOKEN_KEY: ${EBAY_TOKEN_KEY:-}
     EBAY_SIGNING_PRIVATE_KEY: ${EBAY_SIGNING_PRIVATE_KEY:-}
     EBAY_SIGNING_KEY_JWE: ${EBAY_SIGNING_KEY_JWE:-}
-    EBAY_DELETION_TOKEN: ${EBAY_DELETION_TOKEN:?Set EBAY_DELETION_TOKEN}
-    EBAY_DELETION_URL: ${EBAY_DELETION_URL:?Set EBAY_DELETION_URL}
+    EBAY_DELETION_TOKEN: ${EBAY_DELETION_TOKEN:-}
+    EBAY_DELETION_URL: ${EBAY_DELETION_URL:-}
     SMTP_URL: ${SMTP_URL:-}
     SMTP_FROM: ${SMTP_FROM:-}
   networks: [data,edge]
@@ -78,6 +79,9 @@ services:
 
   worker:
     <<: *app
+    environment:
+      <<: *runtime
+      DARKLABS_SERVICE: worker
     command: ["node","--import","tsx","src/ebay/worker.ts"]
     depends_on:
       migrate: {condition: service_completed_successfully}

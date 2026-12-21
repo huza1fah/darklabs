@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import { withAdmin, withUser } from "../db"
+import { availability } from "../lib/availability"
 import { assistant } from "./assistant"
 import { dateKey, shiftDate } from "./period"
 
@@ -19,6 +20,7 @@ const authorized = `${eligible}
 
 /** Previous completed Monday–Sunday UTC. A retry can safely pick up failed clients. */
 export async function generateWeeklyDrafts(now = new Date()) {
+  if (availability().portalOnly) return { created: 0, skipped: 0, failed: 0 }
   const start = shiftDate(dateKey(now), -7 - ((now.getUTCDay() + 6) % 7))
   const end = shiftDate(start, 6)
   const { rows } = await withAdmin((tx) =>

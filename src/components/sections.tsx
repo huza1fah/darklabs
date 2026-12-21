@@ -467,6 +467,11 @@ function Team() {
         <div className="panel-title">
           <h2>Pending invitations</h2>
         </div>
+        {!data.canInvite && (
+          <p className="px-5 pb-4 muted">
+            New invitations are unavailable until email delivery is configured.
+          </p>
+        )}
         {data.invitations.length ? (
           <div className="table-area">
             <table>
@@ -519,17 +524,19 @@ function Stores() {
             <span className="ml-auto muted">Last sync · {relative(s.last_synced_at)}</span>
           </div>
           <p className="muted">
-            {s.status === "reconnect"
-              ? staff
-                ? "The client owner must renew eBay access."
-                : "Renew eBay access to resume imports."
-              : s.status === "connected"
-                ? "eBay order imports are active."
-                : s.status === "importing"
-                  ? "Importing order history · " + s.progress + "%"
-                  : "Awaiting eBay approval."}
+            {data.portalOnly
+              ? "eBay imports are paused. Performance figures reflect the last completed sync."
+              : s.status === "reconnect"
+                ? staff
+                  ? "The client owner must renew eBay access."
+                  : "Renew eBay access to resume imports."
+                : s.status === "connected"
+                  ? "eBay order imports are active."
+                  : s.status === "importing"
+                    ? "Importing order history · " + s.progress + "%"
+                    : "Awaiting eBay approval."}
           </p>
-          {staff && data.feeds.some((f) => f.store_id === s.id) && (
+          {!data.portalOnly && staff && data.feeds.some((f) => f.store_id === s.id) && (
             <div className="feed-summary">
               {data.feeds
                 .filter((f) => f.store_id === s.id)
@@ -550,7 +557,9 @@ function Stores() {
                 ))}
             </div>
           )}
-          {s.status === "importing" && <progress className="w-full" max={100} value={s.progress} />}
+          {!data.portalOnly && s.status === "importing" && (
+            <progress className="w-full" max={100} value={s.progress} />
+          )}
           <div className="flex gap-3 flex-wrap">
             <Button
               variant="outline"
@@ -559,7 +568,7 @@ function Stores() {
               View performance
               <ArrowRight />
             </Button>
-            {!staff && s.status !== "importing" && (
+            {!data.portalOnly && !staff && s.status !== "importing" && (
               <Button
                 variant={s.status === "reconnect" ? "default" : "outline"}
                 onClick={() => show({ kind: "connect", store: s })}
@@ -573,10 +582,14 @@ function Stores() {
       ))}
       {!list.length && (
         <section className="panel">
-          <Empty>Waiting for the client owner to connect eBay</Empty>
+          <Empty>
+            {data.portalOnly
+              ? "eBay connections and automatic imports are unavailable on this portal."
+              : "Waiting for the client owner to connect eBay"}
+          </Empty>
         </section>
       )}
-      {!staff && (
+      {!staff && !data.portalOnly && (
         <div>
           <Button onClick={() => show({ kind: "connect" })}>
             <Plus />
@@ -588,15 +601,20 @@ function Stores() {
   )
 }
 export function Onboarding() {
-  const { client, mutate, busy, show } = useApp(),
+  const { data, client, mutate, busy, show } = useApp(),
     confirmed = client?.business_confirmed
   return (
     <div className="flow onboarding">
       <h1>Set up your workspace</h1>
-      <p className="muted">Connect your store to import orders and start tracking sales.</p>
+      <p className="muted">
+        {data.portalOnly
+          ? "You can use reports, tasks and updates while eBay connections are unavailable."
+          : "Connect your store to import orders and start tracking sales."}
+      </p>
       <section className="panel padded flow">
-        {["Create your login", "Confirm your business", "Connect eBay", "Import order history"].map(
-          (step, i) => (
+        {["Create your login", "Confirm your business", "Connect eBay", "Import order history"]
+          .slice(0, data.portalOnly ? 2 : 4)
+          .map((step, i) => (
             <div className="step" key={i}>
               <span className={i === 0 || (confirmed && i === 1) ? "complete" : ""}>
                 {i === 0 || (confirmed && i === 1) ? <Check size={16} /> : i + 1}
@@ -637,8 +655,7 @@ export function Onboarding() {
                 )}
               </div>
             </div>
-          ),
-        )}
+          ))}
       </section>
     </div>
   )
@@ -664,7 +681,7 @@ function Settings() {
             branding: {
               ...rest,
               assistant: !!f.assistant,
-              weeklyDrafts: !!f.weeklyDrafts,
+              weeklyDrafts: data.portalOnly ? undefined : !!f.weeklyDrafts,
               storeLimit: Number(f.storeLimit),
             },
           },
@@ -704,7 +721,13 @@ function Settings() {
       <section className="panel padded flow">
         <h2>Portal preferences</h2>
         <div className="form-grid">
-          <Field label="Invitation email introduction">
+          <Field
+            label={
+              data.canInvite
+                ? "Invitation email introduction"
+                : "Invitation email introduction (delivery paused)"
+            }
+          >
             <Textarea name="inviteTemplate" maxLength={1000} defaultValue={b.inviteTemplate} />
           </Field>
           <Field label="Report introduction">
@@ -719,13 +742,20 @@ function Settings() {
           </label>
         </div>
         <label className="checkline">
-          <input type="checkbox" name="weeklyDrafts" defaultChecked={!!b.weeklyDrafts} />
+          <input
+            type="checkbox"
+            disabled={data.portalOnly}
+            name="weeklyDrafts"
+            defaultChecked={!data.portalOnly && !!b.weeklyDrafts}
+          />
           Prepare private weekly reports every Monday
         </label>
         <p className="muted text-xs">
-          {data.demo
-            ? "Scheduling requires the PostgreSQL worker on the hosted portal."
-            : "Requires the assistant and a running worker. Only fully connected clients receive drafts. Your team reviews each draft before publication."}
+          {data.portalOnly
+            ? "Weekly scheduling is unavailable without the background worker. You can still create reports manually."
+            : data.demo
+              ? "Scheduling requires the PostgreSQL worker on the hosted portal."
+              : "Requires the assistant and a running worker. Only fully connected clients receive drafts. Your team reviews each draft before publication."}
         </p>
       </section>
       <div>

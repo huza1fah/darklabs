@@ -511,12 +511,21 @@ export function ClientTable({ full = false }: { full?: boolean }) {
                         {c.name}
                         {full && (
                           <small>
-                            {c.contact_email}
-                            {!c.business_confirmed
-                              ? " · Awaiting confirmation"
-                              : !s.length
-                                ? " · Awaiting eBay"
-                                : ""}
+                            {[
+                              c.contact_email,
+                              data.portalOnly
+                                ? !data.canInvite &&
+                                  !data.people.some((m) => m.client_id === c.id && m.role === "owner")
+                                  ? "No owner access"
+                                  : ""
+                                : !c.business_confirmed
+                                  ? "Awaiting confirmation"
+                                  : !s.length
+                                    ? "Awaiting eBay"
+                                    : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </small>
                         )}
                       </span>
@@ -547,7 +556,7 @@ export function ClientTable({ full = false }: { full?: boolean }) {
         {!rows.length && (
           <Empty>
             No clients yet.{" "}
-            {data.role === "admin" && (
+            {data.role === "admin" && (data.canInvite || data.portalOnly) && (
               <Button onClick={() => show({ kind: "client" })}>Add your first client</Button>
             )}
           </Empty>
@@ -568,7 +577,9 @@ export function Overview() {
           <span>
             {stores.length} {stores.length === 1 ? "store" : "stores"}
           </span>
-          <span>Synced {relative(d.totals.lastSyncedAt)}</span>
+          <span>
+            {d.totals.lastSyncedAt ? "Synced " + relative(d.totals.lastSyncedAt) : "Not yet synced"}
+          </span>
           <button className="link ml-auto" onClick={() => route("Stores")}>
             View stores <ArrowRight size={14} />
           </button>

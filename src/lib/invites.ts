@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { mailTransport } from "./mail-transport"
+import { availability } from "./availability"
 import { type Tx, withAdmin, isDemo } from "@/db"
 import { createUser } from "@/db/auth"
 import { check, digest, email, id, title, newToken, origin, lockMemberships, type Access } from "./server"
@@ -87,16 +88,9 @@ export async function invitation(token: string, form?: Record<string, unknown>, 
 }
 
 export function invitationMode(env: NodeJS.ProcessEnv = process.env, demo = isDemo()): "smtp" | "manual" {
-  if (demo) return "manual"
-  if (env.SMTP_URL && env.SMTP_FROM) return "smtp"
-  check(
-    !env.SMTP_URL &&
-      !env.SMTP_FROM &&
-      (env.NODE_ENV === "development" || env.NODE_ENV === "test" || env.DARKLABS_STAGE === "staging"),
-    "Invitation delivery is unavailable. Configure SMTP and try again.",
-    503,
-  )
-  return "manual"
+  const { canInvite, manual } = availability(env, demo)
+  check(canInvite, "Invitation delivery is unavailable. Configure SMTP and try again.", 503)
+  return manual ? "manual" : "smtp"
 }
 
 export async function invite(tx: Tx, ctx: Access, form: Record<string, unknown>, newClient = false) {

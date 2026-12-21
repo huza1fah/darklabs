@@ -133,7 +133,7 @@ function Side() {
             <div className="side-rule" />
             <div className="nav-heading">
               Clients
-              {data.role === "admin" && (
+              {data.role === "admin" && (data.canInvite || data.portalOnly) && (
                 <button aria-label="Add client" onClick={() => show({ kind: "client" })}>
                   <Plus size={16} />
                 </button>
@@ -148,7 +148,9 @@ function Side() {
                 >
                   <Logo client={c} size={23} />
                   <span>{c.name}</span>
-                  <i className={"dot " + storeState(data.stores.filter((s) => s.client_id === c.id))} />
+                  {!data.portalOnly && (
+                    <i className={"dot " + storeState(data.stores.filter((s) => s.client_id === c.id))} />
+                  )}
                 </button>
               ))}
             </nav>
@@ -242,7 +244,7 @@ function Top({ toggle }: { toggle: () => void }) {
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <Choice onClick={() => show({ kind: "profile" })}>
-              <ShieldCheck /> {roles[data.role]}
+              <ShieldCheck /> {data.demo ? roles[data.role] : "Account settings"}
             </Choice>
             {data.demo && (
               <Choice onClick={() => show({ kind: "roles" })}>
@@ -294,7 +296,7 @@ function Heading() {
   const action =
     page === "Clients" && admin
       ? "client"
-      : page === "Team" && admin
+      : page === "Team" && admin && data.canInvite
         ? "invite"
         : page === "Updates" && staff
           ? "note"
@@ -376,7 +378,7 @@ function Heading() {
               Export
             </Button>
           )}
-          {action && (
+          {action && (action !== "client" || data.canInvite || data.portalOnly) && (
             <Button onClick={() => show({ kind: action })}>
               <Plus />
               {
