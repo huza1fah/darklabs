@@ -2,7 +2,9 @@ import type { Tx } from "../db"
 import { type Store, scope } from "./protocol"
 import type { normaliseOrder, normaliseListing, normaliseFinance } from "./normalise"
 
-type Order = ReturnType<typeof normaliseOrder>
+type ImportedOrder = ReturnType<typeof normaliseOrder>
+type OrderLine = Omit<ImportedOrder["items"][number], "promoted"> & { promoted?: boolean | null }
+type Order = Omit<ImportedOrder, "items" | "ship_by"> & { ship_by?: string | null; items: OrderLine[] }
 type Listing = ReturnType<typeof normaliseListing>
 type Transaction = ReturnType<typeof normaliseFinance>
 
@@ -12,13 +14,13 @@ export async function saveOrders(tx: Tx, store: Store, orders: Order[]) {
   const changed = await tx.query<{ id: string; order_ref: string }>(
     `
     INSERT INTO orders
-      (agency_id,client_id,store_id,order_ref,ordered_at,total,status,refund,needs_attention,import_hash)
-    SELECT $1,$2,$3,order_ref,ordered_at,total,status,refund,needs_attention,import_hash
+      (agency_id,client_id,store_id,order_ref,ordered_at,total,status,refund,needs_attention,import_hash,ship_by)
+    SELECT $1,$2,$3,order_ref,ordered_at,total,status,refund,needs_attention,import_hash,ship_by
     FROM jsonb_to_recordset($4::jsonb) AS incoming(
-      order_ref text,ordered_at timestamptz,total int,status text,refund int,needs_attention bool,import_hash text)
+      order_ref text,ordered_at timestamptz,total int,status text,refund int,needs_attention bool,import_hash text,ship_by timestamptz)
     ON CONFLICT (store_id,order_ref) DO UPDATE SET
       ordered_at=excluded.ordered_at,total=excluded.total,status=excluded.status,refund=excluded.refund,
-      needs_attention=excluded.needs_attention,import_hash=excluded.import_hash,
+      needs_attention=excluded.needs_attention,import_hash=excluded.import_hash,ship_by=excluded.ship_by,
       fee=null,cost=null,reconciled_at=null
     WHERE orders.import_hash IS DISTINCT FROM excluded.import_hash
     RETURNING id,order_ref`,
@@ -35,9 +37,9 @@ export async function saveOrders(tx: Tx, store: Store, orders: Order[]) {
   ])
   await tx.query(
     `
-    INSERT INTO order_items (agency_id,client_id,store_id,order_id,sku,title,quantity,amount)
-    SELECT $1,$2,$3,order_id,sku,title,quantity,amount
-    FROM jsonb_to_recordset($4::jsonb) AS incoming(order_id text,sku text,title text,quantity int,amount int)`,
+    INSERT INTO order_items (agency_id,client_id,store_id,order_id,sku,title,quantity,amount,promoted)
+    SELECT $1,$2,$3,order_id,sku,title,quantity,amount,promoted
+    FROM jsonb_to_recordset($4::jsonb) AS incoming(order_id text,sku text,title text,quantity int,amount int,promoted boolean)`,
     [...scope(store), JSON.stringify(items)],
   )
 }
@@ -82,9 +84,9 @@ export async function saveListings(tx: Tx, store: Store, listings: Listing[]) {
   if (listings.length)
     await tx.query(
       `
-    INSERT INTO listings (agency_id,client_id,store_id,sku,title,stock)
-    SELECT $1,$2,$3,sku,title,stock FROM jsonb_to_recordset($4::jsonb) AS incoming(sku text,title text,stock int)
-    ON CONFLICT (store_id,sku) DO UPDATE SET title=excluded.title,stock=excluded.stock`,
+    INSERT INTO listings (agency_id,client_id,store_id,sku,title,stock,description,aspects,condition)
+    SELECT $1,$2,$3,sku,title,stock,description,aspects,condition FROM jsonb_to_recordset($4::jsonb) AS incoming(sku text,title text,stock int,description text,aspects jsonb,condition text)
+    ON CONFLICT (store_id,sku) DO UPDATE SET title=excluded.title,stock=excluded.stock,description=excluded.description,aspects=excluded.aspects,condition=excluded.condition`,
       [...scope(store), JSON.stringify(listings)],
     )
 }

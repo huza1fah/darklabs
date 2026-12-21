@@ -202,6 +202,21 @@ export function Modals({ modal: m }: { modal: Modal }) {
       return box(
         "Notifications",
         <div className="picklist">
+          {data.notices.map((n) => (
+            <button
+              key={n.id}
+              disabled={busy}
+              onClick={() =>
+                mutate("rules", { op: "seen", id: n.id, clientId: n.client_id }, "Notification marked read")
+              }
+            >
+              <Check size={16} />
+              <span className="min-w-0 break-words">
+                {n.summary}
+                <small className="block">Mark read · {relative(n.created_at)}</small>
+              </span>
+            </button>
+          ))}
           {!!data.actions.length && (
             <button onClick={() => route("Action centre")}>
               <ShieldCheck size={16} />
@@ -230,9 +245,11 @@ export function Modals({ modal: m }: { modal: Modal }) {
               <small>Due {date(task.due_date!)}</small>
             </button>
           ))}
-          {!data.actions.length && !offline.length && !due.length && !d?.totals.attention && (
-            <Empty>You're up to date</Empty>
-          )}
+          {!data.notices.length &&
+            !data.actions.length &&
+            !offline.length &&
+            !due.length &&
+            !d?.totals.attention && <Empty>You're up to date</Empty>}
         </div>,
       )
     }

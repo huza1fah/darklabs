@@ -67,6 +67,10 @@ services:
 
   web:
     <<: *app
+    environment:
+      <<: *runtime
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
     depends_on:
       migrate: {condition: service_completed_successfully}
     restart: unless-stopped

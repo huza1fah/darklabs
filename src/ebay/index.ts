@@ -35,7 +35,12 @@ async function owner(tx: Tx, userId: string, clientId: string, storeId: string |
   return { agency: String(client.agency_id), seller: selected?.seller_id as string | null }
 }
 
-export async function startEbay(userId: string, clientId: string, storeId?: string): Promise<string> {
+export async function startEbay(
+  userId: string,
+  clientId: string,
+  storeId?: string,
+  options: { analytics?: boolean; publishing?: boolean } = {},
+): Promise<string> {
   if (!ebayConfigured())
     throw new EbayError("Set up PostgreSQL and eBay credentials to connect a live store.", 503)
   const { auth, id, ruName, scopes, finance } = config()
@@ -50,11 +55,19 @@ export async function startEbay(userId: string, clientId: string, storeId?: stri
     )
     await tx.query(
       `
-      INSERT INTO oauth_attempts (state_hash, user_id, agency_id, client_id, store_id, expires_at)
-      VALUES ($1,$2,$3,$4,$5,now() + interval '10 minutes')`,
+      INSERT INTO oauth_attempts (state_hash, user_id, agency_id, client_id, store_id, expires_at,analytics,publishing)
+      VALUES ($1,$2,$3,$4,$5,now() + interval '10 minutes',$6,$7)`,
       // Bind the requested scope to the one-use attempt. A later change in
       // signing settings cannot add permission to an earlier consent window.
-      [hash(finance ? "finance:" + state : state), userId, agency, clientId, storeId ?? null],
+      [
+        hash(finance ? "finance:" + state : state),
+        userId,
+        agency,
+        clientId,
+        storeId ?? null,
+        options.analytics === true,
+        options.publishing === true,
+      ],
     )
   })
   const url = new URL("/oauth2/authorize", auth)
@@ -62,7 +75,9 @@ export async function startEbay(userId: string, clientId: string, storeId?: stri
     client_id: id,
     redirect_uri: ruName,
     response_type: "code",
-    scope: scopes,
+    scope:
+      (options.publishing ? scopes.replace("/sell.inventory.readonly", "/sell.inventory") : scopes) +
+      (options.analytics ? " " + scopeRoot + "/sell.analytics.readonly" : ""),
     state,
     prompt: "login",
   }).toString()
@@ -83,10 +98,12 @@ export async function finishEbay(
       store_id: string | null
       issued_at: string
       requested_finance: boolean
+      analytics: boolean
+      publishing: boolean
     }>(
       `
       DELETE FROM oauth_attempts WHERE state_hash IN ($1,$3) AND user_id=$2 AND expires_at > now()
-      RETURNING agency_id,client_id,store_id,created_at::text AS issued_at,state_hash=$3 AS requested_finance`,
+      RETURNING agency_id,client_id,store_id,analytics,publishing,created_at::text AS issued_at,state_hash=$3 AS requested_finance`,
       [hash(state), userId, hash("finance:" + state)],
     )
     return rows[0]
@@ -143,7 +160,18 @@ export async function finishEbay(
       )
     }
     const store = { ...attempt, store_id: storeId }
+    const allowed = (name: string) =>
+      result.scope === undefined || result.scope.split(/\s+/).includes(scopeRoot + "/" + name)
+    const analytics = attempt.analytics && allowed("sell.analytics.readonly")
+    const publishing = attempt.publishing && allowed("sell.inventory")
+    await tx.query("update stores set can_publish=$2,can_analyse=$3 where id=$1", [
+      storeId,
+      publishing,
+      analytics,
+    ])
     const encrypted = seal(store, {
+      analytics,
+      publishing,
       access: result.access_token,
       refresh,
       finance:

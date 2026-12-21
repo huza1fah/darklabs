@@ -41,6 +41,10 @@ import { Tabs, TabsList, TabsTrigger } from "./ui/tabs"
 import { Badge } from "./ui/badge"
 import { ownsBusiness } from "./connect-ebay"
 import { ActionCentre } from "./action-centre"
+import { Advertising } from "./advertising"
+import { Listings } from "./listings"
+import { AccountHealth } from "./account-health"
+import { Automations } from "./automations"
 import { Profit } from "./profit"
 import { ReportSchedule } from "./report-schedule"
 import { MailSettings } from "./mail-setup"
@@ -665,6 +669,13 @@ function Stores() {
                     : "Awaiting eBay approval."}
           </p>
           {!data.portalOnly && <StoreFeeds store={s} />}
+          {data.ebay && s.status !== "pending" && (
+            <p className="text-xs muted">
+              Seller standards {s.can_analyse ? "enabled" : "off"} · Listing publishing{" "}
+              {s.can_publish ? "enabled" : "off"}. The business owner can change these permissions by
+              reconnecting.
+            </p>
+          )}
           {!data.portalOnly && s.status === "importing" && (
             <progress className="w-full" max={100} value={s.progress} />
           )}
@@ -971,6 +982,14 @@ function Assistant() {
 export function Sections() {
   const { page, scope, data } = useApp()
   switch (page) {
+    case "Advertising":
+      return <Advertising key={query(scope)} />
+    case "Listings":
+      return <Listings key={query(scope)} />
+    case "Account health":
+      return <AccountHealth key={query(scope)} />
+    case "Automations":
+      return <Automations key={query(scope)} />
     case "Profit":
       return <Profit key={query(scope)} />
     case "Action centre":

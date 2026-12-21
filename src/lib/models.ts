@@ -29,6 +29,8 @@ export type Client = {
   business_confirmed: boolean
 }
 export type Store = {
+  can_publish: boolean
+  can_analyse: boolean
   id: string
   client_id: string
   name: string
@@ -110,6 +112,7 @@ export type Order = {
   items: { sku: string | null; title: string; quantity: number; amount: number }[]
 }
 export type Workspace = {
+  notices: { id: string; client_id: string; summary: string; created_at: string }[]
   actions: import("./action-task").Signal[]
   user: User
   role: Role

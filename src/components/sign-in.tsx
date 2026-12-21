@@ -78,7 +78,19 @@ export function SignIn({
         if (brand) destination.searchParams.set("agencyId", brand.id)
         if (
           page &&
-          ["Stores", "Settings", "Team", "Profit", "Products", "Action centre", "Reports"].includes(page)
+          [
+            "Stores",
+            "Settings",
+            "Team",
+            "Profit",
+            "Products",
+            "Action centre",
+            "Reports",
+            "Advertising",
+            "Listings",
+            "Account health",
+            "Automations",
+          ].includes(page)
         )
           destination.searchParams.set("page", page)
         window.location.replace(destination.href)

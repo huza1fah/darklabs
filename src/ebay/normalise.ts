@@ -37,6 +37,9 @@ const orderSchema = z.object({
       z.object({
         title: text,
         sku: z.string().optional(),
+        properties: z.object({ soldViaAdCampaign: z.boolean().optional() }).nullish(),
+        lineItemFulfillmentStatus: z.string().optional(),
+        lineItemFulfillmentInstructions: z.object({ shipByDate: time.optional() }).nullish(),
         quantity: positive,
         lineItemCost: money,
         refunds: refund.array().optional(),
@@ -75,6 +78,16 @@ export function normaliseOrder(raw: unknown) {
             ? "shipped"
             : "awaiting_dispatch"
   const row = {
+    ship_by:
+      status !== "awaiting_dispatch"
+        ? null
+        : (order.lineItems
+            .flatMap((i) =>
+              i.lineItemFulfillmentStatus !== "FULFILLED" && i.lineItemFulfillmentInstructions?.shipByDate
+                ? [i.lineItemFulfillmentInstructions.shipByDate]
+                : [],
+            )
+            .sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null),
     order_ref: order.orderId,
     ordered_at: order.creationDate,
     status,
@@ -85,6 +98,7 @@ export function normaliseOrder(raw: unknown) {
       status === "disputed" ||
       top.some((r) => r.refundStatus === "PENDING" || r.refundStatus === "FAILED"),
     items: order.lineItems.map((item) => ({
+      promoted: item.properties?.soldViaAdCampaign === true,
       sku: item.sku || null,
       title: item.title,
       quantity: item.quantity,
@@ -96,7 +110,14 @@ export function normaliseOrder(raw: unknown) {
 
 const listingSchema = z.object({
   sku: text,
-  product: z.object({ title: z.string().optional() }).optional(),
+  product: z
+    .object({
+      title: z.string().optional(),
+      description: z.string().nullish(),
+      aspects: z.record(z.string(), z.array(z.string())).nullish(),
+    })
+    .optional(),
+  condition: z.string().nullish(),
   availability: z
     .object({
       shipToLocationAvailability: z
@@ -110,6 +131,9 @@ export function normaliseListing(raw: unknown) {
   return {
     sku: item.sku,
     title: item.product?.title || item.sku,
+    description: item.product?.description ?? null,
+    aspects: item.product?.aspects ?? null,
+    condition: item.condition ?? null,
     stock: item.availability?.shipToLocationAvailability?.quantity ?? null,
   }
 }

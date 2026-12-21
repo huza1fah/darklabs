@@ -2,17 +2,37 @@ import { z } from "zod"
 import { withAdmin, withStore, type Tx } from "../db"
 import { reconcile, saveFinance, saveListings, saveOrders } from "./data"
 import { normaliseOrder, normaliseFinance, normaliseListing } from "./normalise"
-import { config, grant, EbayError, hash, open, read, scope, seal, type Store, type Tokens } from "./protocol"
+import {
+  config,
+  grant,
+  EbayError,
+  hash,
+  open,
+  read,
+  scope,
+  seal,
+  restrictGrant,
+  type Store,
+  type Tokens,
+} from "./protocol"
 import { isManaged, loadManaged } from "./managed"
+import { saveAdvertisingFees } from "../reporting/advertising-finance"
+import { fetchHealth, saveHealth } from "./health-sync"
 
-const channels = ["orders", "listings", "finance", "reconcile"] as const
+const channels = ["orders", "listings", "finance", "reconcile", "health"] as const
 type Channel = (typeof channels)[number]
 export type Job = Store & { kind: Channel; revision: string }
 
 const minute = 60_000
 const day = 1440 * minute
 const maxWindow = 89 * day
-const cadence = { orders: 5 * minute, listings: 45 * minute, finance: 60 * minute, reconcile: day }
+const cadence = {
+  orders: 5 * minute,
+  listings: 45 * minute,
+  finance: 60 * minute,
+  reconcile: day,
+  health: 180 * minute,
+}
 
 /** Only scope identifiers are sent to pg-boss. No grant material or customer data. */
 export async function dueJobs(now = Date.now()): Promise<Job[]> {
@@ -31,6 +51,7 @@ export async function dueJobs(now = Date.now()): Promise<Job[]> {
       LEFT JOIN LATERAL (
         SELECT started_at,retry_at,status FROM sync_history
         WHERE store_id=s.id AND kind=k.kind AND started_at>=c.updated_at
+          AND (payload_version>=2 OR status<>'success' OR k.kind='reconcile')
         ORDER BY started_at DESC LIMIT 1
       ) h ON true
       WHERE s.status IN ('importing','connected') AND split_part(s.seller_id,':',1)=$2`,
@@ -115,6 +136,13 @@ async function credentials(job: Lease, signal?: AbortSignal, failedAccess?: stri
       refresh: result.refresh_token ?? tokens.refresh,
       expires: Date.now() + 1000 * result.expires_in,
     }
+    restrictGrant(next, result.scope)
+    if (next.publishing !== tokens.publishing || next.analytics !== tokens.analytics)
+      await tx.query("update stores set can_publish=$2,can_analyse=$3 where id=$1", [
+        job.store_id,
+        !!next.publishing,
+        !!next.analytics,
+      ])
     // updated_at is the consent revision. Routine refreshes preserve it.
     await tx.query("UPDATE connections SET tokens=$2 WHERE store_id=$1", [job.store_id, seal(job, next)])
     return next
@@ -198,7 +226,10 @@ async function importPages(job: Lease, since: Date | null, until: Date, signal?:
       } else if (signed) {
         const transactions = rows.map(normaliseFinance)
         for (const row of transactions) track(JSON.stringify([row.transaction_id, row.kind]))
-        await scoped(job, (tx) => saveFinance(tx, job, transactions))
+        await scoped(job, async (tx) => {
+          await saveFinance(tx, job, transactions)
+          await saveAdvertisingFees(tx, job, rows)
+        })
       } else {
         const orders = rows.map(normaliseOrder)
         for (const row of orders) track(row.order_ref)
@@ -265,13 +296,13 @@ export async function runJob(job: Job, signal?: AbortSignal) {
       if (latest.rows[0]?.deferred) throw new Superseded()
       const cursor = await tx.query<{ started_at: Date }>(
         `
-        SELECT started_at FROM sync_history WHERE store_id=$1 AND kind=$2 AND status='success'
+        SELECT started_at FROM sync_history WHERE store_id=$1 AND kind=$2 AND status='success' AND payload_version>=2
         ORDER BY started_at DESC LIMIT 1`,
         [job.store_id, job.kind],
       )
       const { rows } = await tx.query<{ id: string; started_at: Date }>(
         `
-        INSERT INTO sync_history (agency_id,client_id,store_id,kind,status) VALUES ($1,$2,$3,$4,'running')
+        INSERT INTO sync_history (agency_id,client_id,store_id,kind,status,payload_version) VALUES ($1,$2,$3,$4,'running',2)
         RETURNING id,started_at`,
         [...scope(job), job.kind],
       )
@@ -281,11 +312,20 @@ export async function runJob(job: Job, signal?: AbortSignal) {
     runId = run.id
     const lease = { ...job, runId }
     const stock =
-      job.kind !== "reconcile" ? await importPages(lease, run.since, run.started_at, signal) : undefined
+      job.kind !== "reconcile" && job.kind !== "health"
+        ? await importPages(lease, run.since, run.started_at, signal)
+        : undefined
+    let health: Awaited<ReturnType<typeof fetchHealth>> | undefined
+    if (job.kind === "health") {
+      const granted = await scoped(lease, async (_tx, encrypted) => open(job, encrypted).analytics === true)
+      const auth = granted ? await credentials(lease, signal) : undefined
+      health = await fetchHealth(job, auth?.analytics ? auth.access : undefined, signal)
+    }
     signal?.throwIfAborted()
     await scoped(lease, async (tx) => {
       signal?.throwIfAborted()
       if (stock) await saveListings(tx, job, stock)
+      if (health) await saveHealth(tx, job, health)
       // The first finance and order jobs run independently. Close the books
       // when the second feed arrives, regardless of which one completed first.
       if (job.kind === "reconcile" || job.kind === "finance" || (job.kind === "orders" && !run.since)) {

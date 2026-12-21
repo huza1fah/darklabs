@@ -1,6 +1,7 @@
 import type { Tx } from "../db"
 import { dateKey, shiftDate } from "./period"
 import { sampleOrders, shops, type SampleShop } from "./sample-orders"
+import { seedAdvertising } from "./advertising-finance"
 
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" })
 
@@ -109,6 +110,7 @@ export async function seedData(tx: Tx, users: Record<string, string>) {
      values ('darklabs','DarkLabs','#6455e9'), ('harbour','Harbour Commerce','#136e85')`,
   )
   for (const [index, shop] of shops.entries()) await seedStore(tx, shop, index, now)
+  await seedAdvertising(tx)
   const { admin, operator, owner, viewer, other } = users
   await tx.query(
     `insert into memberships (agency_id,client_id,user_id,role) values

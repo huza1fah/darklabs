@@ -11,6 +11,10 @@ import {
   Upload,
   ChartNoAxesCombined,
   ListChecks,
+  HeartPulse,
+  Megaphone,
+  Tags,
+  Workflow,
   Users,
   LayoutGrid,
   ShoppingBag,
@@ -69,6 +73,10 @@ const pages = {
   Products: Package,
   Profit: ChartNoAxesCombined,
   "Action centre": ListChecks,
+  Advertising: Megaphone,
+  "Account health": HeartPulse,
+  Listings: Tags,
+  Automations: Workflow,
   Tasks: SquareCheckBig,
   Reports: FileChartColumn,
   Updates: MessagesSquare,
@@ -86,7 +94,11 @@ export function navigation(d: Workspace): Page[] {
     "Orders",
     "Products",
     "Profit",
+    "Advertising",
+    "Listings",
+    "Account health",
     ...(staff ? ["Action centre" as const] : []),
+    ...(d.role === "admin" ? ["Automations" as const] : []),
     "Tasks",
     "Reports",
     ...(d.agency.branding.assistant !== false ? ["Assistant" as const] : []),
@@ -202,7 +214,8 @@ function Top({ toggle }: { toggle: () => void }) {
   const { data, staff, page, route, client, show, logout } = useApp()
   const alert =
     data.role !== "viewer" &&
-    (data.actions.length > 0 ||
+    (data.notices.length > 0 ||
+      data.actions.length > 0 ||
       data.stores.some((s) => s.status === "reconnect") ||
       !!data.dashboard?.totals.attention ||
       data.tasks.some((t) => t.status !== "done" && t.due_date && t.due_date <= today()))
@@ -293,7 +306,7 @@ function Heading() {
     stores = data.stores.filter((s) => s.client_id === client?.id)
   const filters = !["Team", "Settings", "Clients"].includes(page)
   const dated =
-    ["Overview", "Products", "Orders", "Profit", "Action centre"].includes(page) ||
+    ["Overview", "Products", "Orders", "Profit", "Action centre", "Advertising", "Listings"].includes(page) ||
     (page === "Assistant" && !!data.dashboard?.perStore.length)
   const label =
     page === "Overview"
@@ -362,7 +375,7 @@ function Heading() {
                 ))}
               </Menu>
             )}
-          {filters && dated && stores.length > 1 && (
+          {filters && (dated || page === "Account health" || page === "Automations") && stores.length > 1 && (
             <Menu label={stores.find((s) => s.id === scope.storeId)?.name || "All stores"} icon={<Store />}>
               <Choice active={!scope.storeId} onClick={() => route(page, { storeId: "" })}>
                 All stores
@@ -399,7 +412,7 @@ function Heading() {
               Import costs
             </Button>
           )}
-          {dated && page !== "Assistant" && page !== "Action centre" && (
+          {dated && ["Overview", "Orders", "Products", "Profit"].includes(page) && (
             <Button onClick={() => show({ kind: "export" })}>
               <Download />
               Export
@@ -684,7 +697,7 @@ export function WorkspaceApp() {
                 ) : page === "Clients" ? (
                   <ClientTable full />
                 ) : (
-                  <Sections key={page + scope.clientId} />
+                  <Sections key={JSON.stringify([page, scope.agencyId, scope.clientId, scope.storeId])} />
                 )}
               </>
             )}

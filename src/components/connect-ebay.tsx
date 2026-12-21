@@ -74,6 +74,8 @@ export function ConnectEbay({ store }: { store?: Store }) {
         agencyId: scope.agencyId,
         clientId,
         storeId: store?.id,
+        analytics: form.has("analytics"),
+        publishing: form.has("publishing"),
       })
       const url = new URL(result.url)
       if (
@@ -140,7 +142,21 @@ export function ConnectEbay({ store }: { store?: Store }) {
           </small>
         </>
       )}
-      <div className="flex items-start gap-2 rounded-lg bg-muted p-3 text-sm">
+      <fieldset className="space-y-3">
+        <legend className="font-medium">Optional seller permissions</legend>
+        <label className="checkline">
+          <input type="checkbox" name="analytics" defaultChecked={store?.can_analyse} />
+          Read eBay seller standards and projected levels
+        </label>
+        <label className="checkline">
+          <input type="checkbox" name="publishing" defaultChecked={store?.can_publish} />
+          Allow staff to publish inventory copy after your approval
+        </label>
+        <p className="muted text-xs">
+          Choose only the permissions you need. Reconnecting replaces this store’s previous permissions.
+        </p>
+      </fieldset>
+      <div className="flex items-start gap-2 rounded-lg bg-[var(--pale)] p-3 text-sm">
         <ShieldCheck className="size-5 shrink-0 text-primary" />
         <span>
           Sign in on eBay to approve access to your seller profile, orders and inventory. eBay lists all

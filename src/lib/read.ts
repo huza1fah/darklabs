@@ -8,6 +8,10 @@ import { billable, expenseJoin, orderProfit } from "@/reporting/profit"
 import { ebayConfigured } from "@/ebay"
 import { z } from "zod"
 import { reportSchedule, previewReport } from "@/reporting/automation"
+import { accountHealth } from "@/ebay/health"
+import { advertising } from "@/reporting/advertising"
+import { listingReview } from "./listing-review"
+import { rules } from "./rules"
 import { signals } from "./action-task"
 import { mailReady, canSetSender } from "./mail-transport"
 
@@ -29,7 +33,7 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       ebayConfigured() &&
       !!(process.env.EBAY_SIGNING_PRIVATE_KEY && process.env.EBAY_SIGNING_KEY_JWE)
     const { rows: stores } = await tx.query(
-      "select id,client_id,name,status,last_synced_at,progress from stores where agency_id=$1 and client_id in (select darklabs.clients('data')) order by name,id",
+      "select id,client_id,name,status,last_synced_at,progress,can_publish,can_analyse from stores where agency_id=$1 and client_id in (select darklabs.clients('data')) order by name,id",
       [agencyId],
     )
     const { rows: feeds } = !staff
@@ -120,6 +124,16 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       people,
       invitations,
       dashboard,
+      notices: staff
+        ? (
+            await tx.query(
+              `select id,client_id,summary,created_at from automation_events where ${filter}
+        and effect='notify' and seen_at is null and member_id in(select id from memberships where user_id=$3)
+        order by created_at desc limit 20`,
+              [...group, user.id],
+            )
+          ).rows
+        : [],
       actions: staff && dashboard ? signals(dashboard) : [],
       demo: isDemo(),
       portalOnly,
@@ -134,6 +148,10 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
     return json(result)
   }
   check(role !== "viewer")
+  if (action === "advertising") return json(await advertising(tx, ctx, p))
+  if (action === "account-health") return json(await accountHealth(tx, ctx, p))
+  if (action === "listing-review") return json(await listingReview(tx, ctx, p))
+  if (action === "rules") return json(await rules(tx, ctx, p))
   if (action === "report-schedule") return json(await reportSchedule(tx, ctx, undefined))
   if (action === "report-preview") return previewReport(tx, ctx, p.get("frequency"))
   if (action === "orders") {

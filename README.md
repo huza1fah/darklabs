@@ -26,6 +26,13 @@ Open [localhost:3000](http://localhost:3000). No external credentials are requir
 9. **Action centre** groups issues by store for agency staff. It flags sales down at least 25%, refunds of at least 10% of sales, stock of five or fewer, missing unit costs and reconciled losses. Sales drops require orders synced through the final day. Stock uses the latest inventory. Assign a private task to yourself or an authorised teammate. One open task can track a store issue across multiple periods.
 10. In **Reports** an admin can preview the preceding calendar week or month as a branded PDF. **Delivery settings** controls automated emails independently for each client. See [sender and delivery setup](OPERATIONS.md#email-delivery-and-reports).
 
+### Seller tools
+
+- **Advertising** separates promoted, organic and unclassified sales, displays eBay advertising fees and shows which figures are incomplete. Staff can compare campaigns by entering daily totals or importing a UTF-8 CSV with headers `date,campaign,spend_gbp,promoted_sales_gbp`. Reimporting a campaign for the same store and UTC day corrects its totals. Campaign entries are a separate breakdown and never add a second charge to an order.
+- **Account health** combines dispatch deadlines, UK seller standards, negative feedback and a staff-maintained register of returns and disputes. The screen shows availability separately for each eBay source. Refunds are distinct from return cases.
+- **Listings** scores available product details and suggests common item specifics to check. Sales comparisons flag incomplete SKU attribution. Staff can prepare titles and descriptions in batches and submit them for client review. An owner can approve or request changes. Approved edits can be exported or published individually with explicit seller permission. The demo uses local copy suggestions only.
+- **Automations** lets admins preview and save rules for one store. Choose stock, margin, sales decline, refunds, overdue dispatch, feedback or a monthly sales target. Actions create private tasks, in-app notifications or unpublished reports. Rules start paused unless explicitly enabled. Use **Run now** in the demo.
+
 ## Production and staging
 
 Start with [the deployment and recovery guide](OPERATIONS.md). The Compose release includes HTTPS ingress, the Next.js web server, an isolated PostgreSQL 17 database, a migration step and the pg-boss worker. Start on a separate staging host with an eBay sandbox keyset. Keep real seller data out of staging.

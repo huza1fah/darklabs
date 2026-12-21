@@ -15,6 +15,10 @@ import { importCosts } from "@/lib/cost-import"
 import { createActionTask } from "@/lib/action-task"
 import { reportSchedule } from "@/reporting/automation"
 import { saveOrderExpenses } from "@/reporting/profit"
+import { accountHealth } from "@/ebay/health"
+import { advertising } from "@/reporting/advertising"
+import { listingReview, suggestListing } from "@/lib/listing-review"
+import { rules } from "@/lib/rules"
 
 export const runtime = "nodejs"
 type Params = { params: Promise<{ action: string }> }
@@ -73,6 +77,7 @@ export async function POST(request: Request, { params }: Params) {
     if (isManaged()) await loadManaged()
     const agencyId = id.parse(form.agencyId)
     if (action === "cost-import") return json(await importCosts(user, form))
+    if (action === "listing-suggest") return json(await suggestListing(user, form))
     if (action === "own-business") return json(await ownBusiness(user.id, agencyId, form))
     const client = form.clientId ? id.parse(form.clientId) : undefined
     if (action === "connect") {
@@ -95,7 +100,10 @@ export async function POST(request: Request, { params }: Params) {
       check(!isDemo(), "Connecting a live eBay store requires the configured server.", 409)
       check(!availability().portalOnly, "eBay connections are unavailable on this portal.", 409)
       return json({
-        url: await startEbay(user.id, id.parse(client), storeId),
+        url: await startEbay(user.id, id.parse(client), storeId, {
+          analytics: form.analytics === true,
+          publishing: form.publishing === true,
+        }),
       })
     }
     const result = await withUser(user.id, async (tx) => {
@@ -111,12 +119,24 @@ export async function POST(request: Request, { params }: Params) {
           "action-task",
           "report-schedule",
           "order-expenses",
+          "listing-review",
+          "account-health",
+          "advertising",
+          "rules",
         ].includes(action)
       ) {
         await lockMemberships(tx, agencyId)
       }
-      const scoped = action === "action-task" || action === "order-expenses"
+      const scoped =
+        ["action-task", "order-expenses", "advertising", "listing-review", "account-health"].includes(
+          action,
+        ) ||
+        (action === "rules" && form.op !== "seen")
       const ctx = await access(tx, user, agencyId, client, scoped ? id.parse(form.storeId) : undefined)
+      if (action === "advertising") return { data: await advertising(tx, ctx, form) }
+      if (action === "account-health") return { data: await accountHealth(tx, ctx, form) }
+      if (action === "listing-review") return { data: await listingReview(tx, ctx, form) }
+      if (action === "rules") return { data: await rules(tx, ctx, form) }
       if (action === "action-task") return { data: await createActionTask(tx, ctx, form) }
       if (action === "order-expenses")
         return { data: (await saveOrderExpenses(tx, ctx, form)) ?? { ok: true } }

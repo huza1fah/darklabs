@@ -303,6 +303,8 @@ test("owner consent, queue isolation, finance coverage, retries and seller delet
   const priorConsent = (await dueJobs()).find((j) => j.kind === "finance")!
   const noFinance = open(priorConsent, (await db("select tokens from connections")).rows[0].tokens)
   assert.equal(noFinance.finance, false, "keys enabled during approval cannot change requested scopes")
+  assert.equal(noFinance.analytics, false)
+  assert.equal(noFinance.publishing, false)
   await db("update connections set tokens=$1", [seal(priorConsent, { ...noFinance, expires: 0 })])
   const beforeFinance = calls
   delete process.env.EBAY_SIGNING_KEY_JWE
@@ -322,10 +324,18 @@ test("owner consent, queue isolation, finance coverage, retries and seller delet
   assert.equal(paused.rows[0].retry_at, null)
   assert.ok(!(await dueJobs(Date.now() + 7 * 86400000)).some((j) => j.kind === "finance"))
   assert.ok((await dueJobs()).some((j) => j.kind === "orders"))
-  const again = new URL(await startEbay("u", "c", storeId)).searchParams
+  const again = new URL(await startEbay("u", "c", storeId, { analytics: true, publishing: true }))
+    .searchParams
+  assert.ok(again.get("scope")?.includes("sell.analytics.readonly"))
+  assert.ok(again.get("scope")?.includes("sell.inventory"))
+  assert.ok(!again.get("scope")?.includes("sell.inventory.readonly"))
   assert.ok(again.get("scope")?.includes("sell.finances"))
   again.set("code", "new-grant")
   await finishEbay("u", again)
+  assert.deepEqual((await db("select can_analyse,can_publish from stores where id=$1", [storeId])).rows[0], {
+    can_analyse: true,
+    can_publish: true,
+  })
   assert.ok((await dueJobs()).some((j) => j.kind === "finance" && j.revision !== priorConsent.revision))
   const afterConsent = calls
   await runJob(orders)

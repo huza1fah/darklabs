@@ -1,5 +1,6 @@
 import { generateWeeklyDrafts } from "../reporting/weekly"
 import { sendDueReports } from "../reporting/automation"
+import { runRules } from "../lib/rules"
 import { PgBoss } from "pg-boss"
 import { closeDb, initDb, poolSize } from "../db"
 import { config } from "./protocol"
@@ -75,6 +76,14 @@ async function main() {
     await sendDueReports(AbortSignal.any([job.signal, shutdown.signal]))
   })
   await boss.send(delivery)
+  const rules = "automation-checks-" + env
+  await boss.createQueue(rules, { policy: "exclusive", retryLimit: 2, retryDelay: 60, expireInSeconds: 900 })
+  await boss.schedule(rules, "*/5 * * * *", null, { tz: "UTC" })
+  await boss.work(rules, async ([job]) => {
+    const result = await runRules(AbortSignal.any([job.signal, shutdown.signal]))
+    if (result.failed) throw new Error("Some automation checks need to be retried.")
+  })
+  await boss.send(rules)
   console.info("eBay worker ready", env)
 }
 
