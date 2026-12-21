@@ -38,6 +38,7 @@ export type Modal =
         | "roles"
       store?: Store
     }
+  | { kind: "edit-client"; client: Client }
   | { kind: "cost"; product: Product }
   | { kind: "order"; order: Order }
   | { kind: "view-task"; task: Task }

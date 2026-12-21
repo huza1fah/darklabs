@@ -258,6 +258,21 @@ export function Modals({ modal: m }: { modal: Modal }) {
         </form>,
         "Exports include all records for the selected workspace, store and dates, regardless of table search.",
       )
+    case "edit-client":
+      return box(
+        "Edit client",
+        <form className="flow" onSubmit={submit("edit-client", "Client details saved")}>
+          <input type="hidden" name="clientId" value={m.client.id} />
+          <Field label="Business name">
+            <Input name="name" required maxLength={160} defaultValue={m.client.name} />
+          </Field>
+          <Field label="Contact email (optional)">
+            <Input type="email" name="email" maxLength={254} defaultValue={m.client.contact_email ?? ""} />
+          </Field>
+          {footer("Save changes")}
+        </form>,
+        "These details are for your team. Saving them won’t send an invitation.",
+      )
     case "client":
       return box(
         "Add client",

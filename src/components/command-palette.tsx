@@ -37,6 +37,7 @@ import {
   LayoutGrid,
   MessagesSquare,
   Package,
+  Plus,
   Search,
   SearchX,
   Settings2,
@@ -79,17 +80,27 @@ type CommandItem = {
 function useCommands(): [string, CommandItem[]][] {
   const { data, page, client, route, show } = useApp()
   const clients = new Map(data.clients.map((c) => [c.id, c.name]))
+  const firstClient = data.role === "admin" && !clients.size && (data.canInvite || data.portalOnly)
   return [
     [
       "Clients",
-      data.clients.map((c) => ({
-        id: "client-" + c.id,
-        label: c.name,
-        icon: <Logo client={c} size={24} />,
-        meta: client?.id === c.id ? "Current" : undefined,
-        onSelect: () =>
-          route(data.role === "viewer" ? "Reports" : "Overview", { clientId: c.id, storeId: "" }),
-      })),
+      firstClient
+        ? [
+            {
+              id: "add-client",
+              label: "Add client",
+              icon: <Plus size={17} />,
+              onSelect: () => show({ kind: "client" }),
+            },
+          ]
+        : data.clients.map((c) => ({
+            id: "client-" + c.id,
+            label: c.name,
+            icon: <Logo client={c} size={24} />,
+            meta: client?.id === c.id ? "Current" : undefined,
+            onSelect: () =>
+              route(data.role === "viewer" ? "Reports" : "Overview", { clientId: c.id, storeId: "" }),
+          })),
     ],
     [
       "Pages",

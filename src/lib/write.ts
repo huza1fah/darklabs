@@ -30,14 +30,31 @@ const required = (count: number) => check(count, "That record could not be found
 
 export async function write(action: string, form: Record<string, unknown>, tx: Tx, ctx: Access) {
   const { staff, agencyId, clientId, role, user } = ctx
-  if (action === "client-only") {
+  if (action === "client-only" || action === "edit-client") {
     check(role === "admin")
     const { portalOnly, canInvite } = availability()
     check(portalOnly && !canInvite, "Refresh the page to use the current invitation settings.", 409)
-    const address = form.email ? email.parse(form.email) : null
+    const name = title.parse(form.name)
+    const address = form.email == null || form.email === "" ? null : email.parse(form.email)
+    if (action === "edit-client") {
+      const updated = await tx.query(
+        `update clients set name=$3,contact_email=$4
+         where agency_id=$1 and id=$2 and not business_confirmed
+           and not exists (select 1 from memberships where agency_id=$1 and client_id=$2)
+           and not exists (select 1 from invitations where agency_id=$1 and client_id=$2
+                           and accepted_at is null and expires_at>now())`,
+        [agencyId, id.parse(form.clientId), name, address],
+      )
+      check(
+        updated.rowCount,
+        "Only workspaces without logins or pending invitations can be edited here.",
+        409,
+      )
+      return
+    }
     await tx.query("insert into clients (agency_id,name,contact_email) values ($1,$2,$3)", [
       agencyId,
-      title.parse(form.name),
+      name,
       address,
     ])
     return

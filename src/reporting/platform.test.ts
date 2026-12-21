@@ -488,3 +488,54 @@ test("portal-only agencies can add clients without creating access, email links 
     else process.env.DARKLABS_PORTAL_ONLY = previous
   }
 })
+
+test("only portal-only admins without mail can edit their own clients without logins", async () => {
+  const { admin, operator, owner, viewer } = cookies
+  const previous = process.env.DARKLABS_PORTAL_ONLY
+  const pending = await (
+    await expectStatus(post("client", admin, { ...primary, name: "Invited", email: "invited@example.org" }))
+  ).json()
+  process.env.DARKLABS_PORTAL_ONLY = "1"
+  process.env.DARKLABS_DEMO = "0"
+  try {
+    await expectStatus(post("client-only", admin, { ...primary, name: "Local business" }))
+    const before = await workspace(admin)
+    const clientId = before.clients.find((c) => c.name === "Local business")!.id
+    const edit = { ...primary, clientId, name: "  Updated business  ", email: "Contact@example.org" }
+    for (const actor of [operator, owner, viewer]) {
+      await expectStatus(post("edit-client", actor, { ...edit, ...form, role: "admin" }), 403)
+    }
+    await expectStatus(post("edit-client", admin, { ...edit, clientId: "sail" }), 403)
+    await expectStatus(post("edit-client", admin, { ...edit, agencyId: "harbour" }), 403)
+    await expectStatus(post("edit-client", admin, { ...edit, ...form }), 409)
+    await expectStatus(post("edit-client", admin, { ...edit, clientId: pending.clientId }), 409)
+    for (const patch of [{ name: " " }, { email: "bad" }, { clientId: undefined }]) {
+      await expectStatus(post("edit-client", admin, { ...edit, ...patch }), 400)
+    }
+    process.env.DARKLABS_PORTAL_ONLY = "0"
+    await expectStatus(post("edit-client", admin, edit), 409)
+    process.env.DARKLABS_PORTAL_ONLY = "1"
+    process.env.SMTP_URL = "smtps://mail.example.org"
+    process.env.SMTP_FROM = "portal@example.org"
+    await expectStatus(post("edit-client", admin, edit), 409)
+    delete process.env.SMTP_URL
+    delete process.env.SMTP_FROM
+    assert.deepEqual((await workspace(admin)).clients, before.clients)
+    await expectStatus(post("edit-client", admin, { ...edit, business_confirmed: true }))
+    const after = await workspace(admin)
+    const client = after.clients.find((c) => c.id === clientId)!
+    assert.equal(client.name, "Updated business")
+    assert.equal(client.contact_email, "contact@example.org")
+    assert.equal(client.business_confirmed, false)
+    assert.deepEqual(after.people, before.people)
+    assert.deepEqual(after.invitations, before.invitations)
+    await expectStatus(post("edit-client", admin, { ...edit, email: "" }))
+    assert.equal((await workspace(admin)).clients.find((c) => c.id === clientId)!.contact_email, null)
+  } finally {
+    delete process.env.SMTP_URL
+    delete process.env.SMTP_FROM
+    process.env.DARKLABS_DEMO = "1"
+    if (previous === undefined) delete process.env.DARKLABS_PORTAL_ONLY
+    else process.env.DARKLABS_PORTAL_ONLY = previous
+  }
+})

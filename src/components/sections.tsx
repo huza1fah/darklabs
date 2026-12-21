@@ -766,20 +766,23 @@ function Settings() {
 }
 
 function Assistant() {
-  const { scope, staff, show, client } = useApp()
+  const { scope, staff, show, client, data } = useApp()
+  const hasStores = !!data.dashboard?.perStore.length
   const [answer, setAnswer] = useState(""),
     [tool, setTool] = useState(""),
     [loading, setLoading] = useState(false)
-  useEffect(() => {
-    setAnswer("")
-    setTool("")
-  }, [scope.clientId, scope.storeId, scope.start, scope.end])
+  if (!data.clients.length)
+    return (
+      <Empty>
+        {data.role === "admin" ? "Add a client to start using the assistant." : "No clients assigned."}
+      </Empty>
+    )
   const prompts = [
     ["performance", "Summarise performance"],
     ["changes", "Explain sales changes"],
     ["tasks", "List outstanding tasks"],
     ["draft", "Draft a performance report"],
-  ]
+  ].filter(([key]) => hasStores || key === "tasks")
   return (
     <section className="panel padded flow">
       <div className="assistant-intro">
@@ -788,7 +791,11 @@ function Assistant() {
           <Sparkles size={20} className="text-primary" />
           <h2>{client?.name || "All authorised clients"}</h2>
         </div>
-        <p>Choose an analysis based on your workspace data. All tools are read-only.</p>
+        <p>
+          {hasStores
+            ? "Choose an analysis based on your workspace data. All tools are read-only."
+            : "You can review outstanding tasks. Sales analysis and performance drafts require store data."}
+        </p>
       </div>
       <div className="flex flex-wrap gap-2">
         {prompts.map(([key, label]) => (
@@ -814,7 +821,7 @@ function Assistant() {
         ))}
       </div>
       {loading && <LoaderCircle className="animate-spin" />}
-      {answer && (
+      {answer && (hasStores || tool === "tasks") && (
         <>
           <div className="prose-text assistant-output">{answer}</div>
           <div className="flex gap-3">
@@ -843,10 +850,10 @@ function Assistant() {
   )
 }
 export function Sections() {
-  const { page } = useApp()
+  const { page, scope } = useApp()
   switch (page) {
     case "Assistant":
-      return <Assistant />
+      return <Assistant key={query(scope)} />
     case "Orders":
       return <Orders />
     case "Products":

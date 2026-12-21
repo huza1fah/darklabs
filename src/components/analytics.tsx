@@ -496,6 +496,14 @@ export function ClientTable({ full = false }: { full?: boolean }) {
               const s = data.stores.filter((s) => s.client_id === c.id),
                 row = d.perClient.find((m) => m.id === c.id)
               const open = () => route("Overview", { clientId: c.id, storeId: "" })
+              const editable =
+                full &&
+                data.role === "admin" &&
+                data.portalOnly &&
+                !data.canInvite &&
+                !c.business_confirmed &&
+                !data.people.some((m) => m.client_id === c.id) &&
+                !data.invitations.some((i) => i.client_id === c.id)
               return (
                 <tr key={c.id} onClick={open} className="clickable">
                   <td data-label="Client">
@@ -546,7 +554,21 @@ export function ClientTable({ full = false }: { full?: boolean }) {
                     {relative(row?.lastSyncedAt || s[0]?.last_synced_at || null)}
                   </td>
                   <td data-label="">
-                    <ChevronRight className="muted" size={16} />
+                    {editable ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={"Edit " + c.name}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          show({ kind: "edit-client", client: c })
+                        }}
+                      >
+                        Edit
+                      </Button>
+                    ) : (
+                      <ChevronRight className="muted" size={16} />
+                    )}
                   </td>
                 </tr>
               )

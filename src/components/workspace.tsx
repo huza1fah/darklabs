@@ -279,7 +279,9 @@ function Heading() {
   const admin = data.role === "admin",
     stores = data.stores.filter((s) => s.client_id === client?.id)
   const filters = !["Team", "Settings", "Clients"].includes(page)
-  const dated = ["Overview", "Products", "Orders", "Assistant"].includes(page)
+  const dated =
+    ["Overview", "Products", "Orders"].includes(page) ||
+    (page === "Assistant" && !!data.dashboard?.perStore.length)
   const label =
     page === "Overview"
       ? client?.name || "Agency overview"
@@ -293,9 +295,12 @@ function Heading() {
     scope.end === today() && [7, 14, 30, 90].includes(days)
       ? "Last " + days + " days"
       : date(scope.start) + " – " + date(scope.end)
+  const needsClient = ["Tasks", "Reports", "Updates", "Assistant"].includes(page) && !data.clients.length
   const action =
-    page === "Clients" && admin
-      ? "client"
+    page === "Clients" || needsClient
+      ? admin
+        ? "client"
+        : null
       : page === "Team" && admin && data.canInvite
         ? "invite"
         : page === "Updates" && staff
@@ -318,29 +323,32 @@ function Heading() {
           {label}
         </h1>
         <div className="filters">
-          {filters && data.role !== "viewer" && (staff || data.clients.length > 1) && (
-            <Menu
-              label={client?.name || "All clients"}
-              icon={client ? <Logo size={17} client={client} /> : <Users size={16} />}
-            >
-              {staff && (
-                <Choice active={!client} onClick={() => route(page, { clientId: "", storeId: "" })}>
-                  <Users />
-                  All clients
-                </Choice>
-              )}
-              {data.clients.map((c) => (
-                <Choice
-                  key={c.id}
-                  active={c.id === client?.id}
-                  onClick={() => route(page, { clientId: c.id, storeId: "" })}
-                >
-                  <Logo size={18} client={c} />
-                  {c.name}
-                </Choice>
-              ))}
-            </Menu>
-          )}
+          {filters &&
+            data.clients.length > 0 &&
+            data.role !== "viewer" &&
+            (staff || data.clients.length > 1) && (
+              <Menu
+                label={client?.name || "All clients"}
+                icon={client ? <Logo size={17} client={client} /> : <Users size={16} />}
+              >
+                {staff && (
+                  <Choice active={!client} onClick={() => route(page, { clientId: "", storeId: "" })}>
+                    <Users />
+                    All clients
+                  </Choice>
+                )}
+                {data.clients.map((c) => (
+                  <Choice
+                    key={c.id}
+                    active={c.id === client?.id}
+                    onClick={() => route(page, { clientId: c.id, storeId: "" })}
+                  >
+                    <Logo size={18} client={c} />
+                    {c.name}
+                  </Choice>
+                ))}
+              </Menu>
+            )}
           {filters && dated && stores.length > 1 && (
             <Menu label={stores.find((s) => s.id === scope.storeId)?.name || "All stores"} icon={<Store />}>
               <Choice active={!scope.storeId} onClick={() => route(page, { storeId: "" })}>
@@ -441,6 +449,7 @@ export function WorkspaceApp() {
     [mobile, setMobile] = useState(false),
     [loading, setLoading] = useState(false)
   const started = useRef(false),
+    recovery = useRef(false),
     generation = useRef(0)
   const load = useCallback(async (n: Nav, auto = false, silent = false) => {
     const version = ++generation.current
@@ -452,6 +461,7 @@ export function WorkspaceApp() {
         const session = await api<{ signedIn: boolean; demo: boolean; recovery: boolean; brand?: Portal }>(
           "/api/platform/session?" + query({ portal }),
         )
+        recovery.current = session.recovery
         if (session.brand) n.scope.agencyId = session.brand.id
         if (!session.signedIn) {
           if (session.demo && !params.has("signedout")) await demoLogin("admin")
@@ -485,7 +495,7 @@ export function WorkspaceApp() {
       if (generation.current !== version) return
       const err = e as RequestError
       if (err.status === 401) {
-        setSignin({ demo: err.demo, recovery: !err.demo })
+        setSignin({ demo: err.demo, recovery: recovery.current })
         setData(undefined)
       } else if (err.status === 403 || auto) {
         setData(undefined)

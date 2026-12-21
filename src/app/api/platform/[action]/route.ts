@@ -78,7 +78,7 @@ export async function POST(request: Request, { params }: Params) {
       })
     }
     const result = await withUser(user.id, async (tx) => {
-      if (["invite", "client", "remove", "revoke", "task"].includes(action)) {
+      if (["invite", "client", "edit-client", "remove", "revoke", "task"].includes(action)) {
         await lockMemberships(tx, agencyId)
       }
       const ctx = await access(tx, user, agencyId, client)
