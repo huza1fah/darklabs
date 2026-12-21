@@ -1,0 +1,14 @@
+**
+!src/
+!src/**
+!deploy/
+!deploy/start.sh
+!package.json
+!package-lock.json
+!postcss.config.mjs
+!next.config.ts
+!tsconfig.json
+**/*.test.ts
+**/.env*
+**/*.pem
+**/*.key

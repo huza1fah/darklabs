@@ -1,0 +1,271 @@
+/* Caliper UI's Command Palette, MIT. See command-palette.tsx for attribution and licence. */
+[data-slot="dialog-overlay"]:has(+ .dl-palette) {
+  background: rgb(19 24 45 / 30%);
+  backdrop-filter: blur(4px);
+}
+
+.dl-palette {
+  display: flex;
+  flex-direction: column;
+  top: max(1rem, 14dvh);
+  translate: -50% 0;
+  width: min(36rem, 100% - 2rem);
+  max-width: none;
+  max-height: 78dvh;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--divider-bold, rgb(255 255 255 / 85%));
+  background: var(--background);
+  border-radius: 18px;
+  box-shadow:
+    0 25px 75px #181c2d2b,
+    0 5px 18px #181c2d14;
+  --dl-subtle: var(--subtle-ink, #62697e);
+  --dl-ink: color-mix(in srgb, var(--primary) 60%, var(--foreground));
+}
+
+.dl-palette :is(button, kbd),
+.dl-query,
+.dl-categories,
+.dl-palette [role="option"],
+.dl-help,
+.dl-help > span,
+.dl-result-icon {
+  display: flex;
+  align-items: center;
+}
+.dl-palette :is(button, kbd),
+.dl-result-icon {
+  justify-content: center;
+  flex-shrink: 0;
+}
+.dl-palette button {
+  border-radius: 7px;
+}
+.dl-palette button:hover {
+  background: var(--soft-hover, #f2f3f7);
+}
+.dl-query {
+  padding: 10px 17px 6px 20px;
+  min-height: 60px;
+  gap: 8px;
+  color: var(--dl-subtle);
+}
+.dl-query:focus-within > svg {
+  color: var(--primary);
+}
+.dl-query input {
+  flex: 1;
+  width: 0;
+  padding: 7px 3px;
+  color: var(--foreground);
+  font-size: 15px;
+  outline: none;
+  caret-color: var(--primary);
+}
+.dl-query input::placeholder {
+  color: var(--muted);
+}
+.dl-query button {
+  min-width: 28px;
+  min-height: 28px;
+}
+.dl-query button[data-slot="dialog-close"] svg {
+  display: none;
+}
+.dl-categories {
+  gap: 3px;
+  padding: 2px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.dl-categories button {
+  min-height: 29px;
+  padding-inline: 11px;
+  font-size: 12px;
+  font-weight: 510;
+  color: var(--dl-subtle);
+}
+.dl-categories button[aria-pressed="true"] {
+  color: var(--dl-ink);
+  background: var(--pale);
+}
+.dl-scroll {
+  padding: 8px;
+  max-height: min(25rem, 54dvh);
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--divider-bold, #d9dbe6) transparent;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+}
+.dl-scroll [role="listbox"] {
+  position: relative;
+  isolation: isolate;
+}
+.dl-scroll h3 {
+  padding: 9px 12px 6px;
+  font-size: 11.5px;
+  color: var(--dl-subtle);
+  font-weight: 550;
+}
+.dl-glide {
+  position: absolute;
+  inset: 0 0 auto;
+  border-radius: 9px;
+  z-index: -1;
+  background: color-mix(in srgb, var(--primary) 11%, var(--background));
+  pointer-events: none;
+  transition:
+    transform 145ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    height 145ms ease-out;
+}
+.dl-scroll [role="option"] {
+  gap: 11px;
+  padding: 9px 12px;
+  min-height: 42px;
+  font-size: 13.5px;
+  font-weight: 510;
+  cursor: pointer;
+  border-radius: 9px;
+}
+.dl-result-icon {
+  width: 24px;
+  color: var(--dl-subtle);
+}
+.dl-result-label {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.dl-scroll small {
+  display: block;
+  color: var(--dl-subtle);
+  font-size: 11.5px;
+  font-weight: 430;
+  font-variant-numeric: tabular-nums;
+}
+.dl-scroll mark {
+  color: inherit;
+  background: none;
+  font-weight: 650;
+  text-decoration: underline 1.5px var(--primary);
+  text-underline-offset: 3px;
+}
+.dl-enter {
+  opacity: 0;
+}
+.dl-scroll [aria-selected="true"] :is(.dl-result-icon, .dl-enter) {
+  color: var(--dl-ink);
+  opacity: 1;
+}
+.dl-no-match {
+  min-height: 165px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  color: var(--dl-subtle);
+  font-size: 13px;
+}
+.dl-no-match strong {
+  font-size: 14px;
+  color: var(--foreground);
+  font-weight: 570;
+}
+.dl-no-match button {
+  padding: 5px 8px;
+  color: var(--dl-ink);
+}
+.dl-help {
+  flex-shrink: 0;
+  padding: 11px 18px;
+  gap: 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-soft, #fafafd);
+  font-size: 11.5px;
+  color: var(--dl-subtle);
+}
+.dl-help span {
+  gap: 4px;
+}
+.dl-help span:first-child {
+  margin-right: auto;
+}
+.dl-palette kbd {
+  height: 21px;
+  min-width: 21px;
+  padding-inline: 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--background);
+  box-shadow: 0 1px 1px #171b2d0d;
+  font-family: inherit;
+  font-size: 11px;
+}
+
+@media (max-width: 600px), (max-height: 520px) {
+  .dl-palette {
+    top: max(10px, env(safe-area-inset-top));
+    width: min(36rem, 100% - 18px);
+    max-height: calc(100dvh - 20px);
+    border-radius: 15px;
+  }
+  .dl-query {
+    min-height: 54px;
+    padding: 6px 8px 2px 14px;
+    gap: 4px;
+  }
+  .dl-query input {
+    font-size: 16px;
+    text-overflow: ellipsis;
+  }
+  .dl-query kbd,
+  .dl-enter,
+  .dl-help span[aria-hidden] {
+    display: none;
+  }
+  .dl-query button[data-slot="dialog-close"] svg {
+    display: block;
+  }
+  .dl-query button {
+    min-width: 38px;
+    min-height: 40px;
+  }
+  .dl-categories {
+    gap: 0;
+    padding: 4px 8px 9px;
+  }
+  .dl-categories button {
+    flex: 1;
+    min-height: 34px;
+    padding-inline: 2px;
+    font-size: 11.5px;
+  }
+  .dl-scroll {
+    max-height: 34dvh;
+    padding: 6px;
+  }
+  .dl-scroll [role="option"] {
+    min-height: 46px;
+    padding-inline: 9px;
+  }
+  .dl-help {
+    padding: 8px 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-palette,
+  .dl-glide,
+  [data-slot="dialog-overlay"]:has(+ .dl-palette) {
+    animation: none;
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .dl-palette :is([aria-pressed="true"], [aria-selected="true"]) {
+    outline: 2px solid Highlight;
+  }
+}

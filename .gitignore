@@ -1,0 +1,15 @@
+node_modules
+.next
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+.pglite
+test-results
+playwright-report
+*.log
+backups/
+secrets/
+*.dump
+*.pem
+*.key

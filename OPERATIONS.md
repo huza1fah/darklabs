@@ -1,0 +1,122 @@
+# DarkLabs deployment and recovery
+
+This release runs on one Linux Docker host. Caddy handles TLS, Next.js serves the portal, PostgreSQL 17 stores business records and jobs, and a separate pg-boss process imports seller data. Only the proxy publishes ports. The host and its database volume are single points of failure. For higher availability use the managed PostgreSQL path below and independent web and worker supervisors.
+
+## Before launch
+
+Use separate hosts, databases, mail settings and eBay keysets for staging and production. Test with a sandbox seller first. Leave any existing reports, import jobs and deletion processing in place until the corresponding production checks pass.
+
+- Install Node.js 24, Docker Engine and Docker Compose with `--wait` and `run --env-from-file` support. Use a supported Linux host with room for the build, PostgreSQL growth and at least one complete restore. Choose a maintenance window for upgrades.
+- Point a dedicated portal hostname at the host. Allow public HTTP and HTTPS on ports 80 and 443 for Caddy. Keep PostgreSQL, Node and the worker off the public network. This configuration assumes Caddy receives the client connection directly. If adding an upstream load balancer, configure its trusted IP ranges and forwarded headers first. Check rate limits from two independent addresses.
+- Register the [eBay callbacks and deletion endpoint](src/ebay/README.md) on that same origin. Obtain seller consent, finance signing credentials and a real sender account. Check domain verification, SPF, DKIM and DMARC with the mail provider.
+- Protect host access, container inspection, backups and secret files. Compose injects secrets at runtime. A host administrator can read them. Keep a separate encrypted recovery copy of the eBay token key, auth secret, signing keys and database credentials. Do not paste configuration into a ticket, chat, CI output or image layer.
+
+## Stage the release
+
+Run the following from the extracted project directory on the staging host. Substitute the actual hostname.
+
+```sh
+npm run config:init -- staging.example.org staging
+```
+
+The generator creates `.env.deploy` with independent secrets and refuses to overwrite it. Limit file access to the deployment account. Complete these values in a private editor or secret manager.
+
+| Setting | Value |
+| --- | --- |
+| `APP_HOST`, `BETTER_AUTH_URL` | Exact hostname and its HTTPS origin without a trailing slash |
+| `DARKLABS_STAGE`, `EBAY_ENV` | Use `staging` with `sandbox`, or `production` with `production` |
+| `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_RUNAME` | Application keys and registered redirect name for this environment |
+| `EBAY_DELETION_URL`, `EBAY_DELETION_TOKEN` | Exact registered HTTPS notification URL and matching private verification token |
+| `EBAY_SIGNING_KEY_JWE`, `EBAY_SIGNING_PRIVATE_KEY` | Key Management JWE and base64 PKCS#8 DER private key, both required by the production check |
+| `SMTP_URL`, `SMTP_FROM` | Authenticated SMTP URL and sender address. Use `smtps://user:password@mail.example.org:465` or SMTP with STARTTLS on port 587. Percent-encode the username and password. No query parameters. |
+| `DB_POOL_MAX` | Default 10 per pool. Allow one pool per web replica and two per worker, plus room for startup, health checks and backups. |
+| `DARKLABS_IMAGE` | Optional immutable release tag such as `darklabs:2026-12-21.1`. Retain the previous image and matching source for recovery. |
+
+Use the generated URL-safe database passwords with Compose. Keep secrets containing literal dollar signs single-quoted in environment files. Preserve the original keys across upgrades. Changing the environment file alone does not rotate PostgreSQL passwords or re-encrypt stored connections.
+
+Staging can omit both finance keys or both mail fields. Missing finance coverage keeps profit incomplete. Missing mail removes recovery and allows manual invitations only in staging or demo. Test the full setup before proceeding.
+
+```sh
+docker compose --env-file .env.deploy config --quiet
+docker compose --env-file .env.deploy build web
+docker compose --env-file .env.deploy run --rm --no-deps --entrypoint node web --import tsx src/ops/check.ts --smtp
+docker compose --env-file .env.deploy up -d --wait db
+docker compose --env-file .env.deploy run --rm --no-deps migrate
+```
+
+The mail check connects and verifies the transport without sending mail. Omit `--smtp` only for a staging environment without a mailbox. The first database start provisions a non-superuser owner and two restricted roles. A separate migration runs before serving requests. Review [migration history and role grants](src/db/README.md) when upgrading an existing database.
+
+## Bootstrap one agency
+
+Create a temporary, mode-600 file named `.env.bootstrap` with `AGENCY_NAME`, `ADMIN_NAME`, `ADMIN_EMAIL` and a unique, randomly generated `ADMIN_PASSWORD`. Use the email of the person taking responsibility for the agency. Keep this file out of the app environment. Run once.
+
+```sh
+docker compose --env-file .env.deploy run --rm --no-deps --entrypoint node --env-from-file .env.bootstrap migrate --import tsx src/db/setup.ts
+docker compose --env-file .env.deploy up -d --no-build --wait
+docker compose --env-file .env.deploy ps -a
+```
+
+Remove the bootstrap file after successful setup. Transfer the initial login privately and have the owner set a fresh password via recovery. Reusing an existing admin email or agency name is rejected. Run the bootstrap command alone with a new email and name for another agency. No new deployment is needed.
+
+## Verify the rollout
+
+1. Check all three URLs below. The migration service should exit successfully. Database, web and worker should become healthy. Check HTTPS in a normal browser. No demo accounts should appear.
+2. Request a password reset, follow the link once, and verify that prior sessions expire. A reset link is valid for 15 minutes. Test invitation acceptance and replacement with separate test mailboxes. Production invitations expire in seven days. The admin sees delivery status only.
+3. Verify operator scope, client owner access and report-only viewer access with separate browser profiles. Try an unassigned workspace and a withdrawn report. Confirm access disappears on revocation. Do not use seeded test identities in production.
+4. Exercise consent, refusal, renewal, revocation, an interrupted import, a late refund and a signed test deletion in the sandbox. Inspect per-feed freshness, incomplete profit, inventory coverage and CSV results. Check eBay notification challenge and delivery using the exact registered URL.
+5. Run a backup and restore drill. Configure alerts, secure off-host storage, recovery ownership, retention and who handles privacy requests.
+6. On a **separate production host** run `npm run config:init -- portal.example.org production`, fill the live settings, repeat deployment and verify the live callback and notification registration. Pilot one seller and reconcile totals against Seller Hub for identical UTC dates. Record approval before adding the other sellers.
+
+```sh
+curl -fsS https://portal.example.org/api/health/live
+curl -fsS https://portal.example.org/api/health/ready
+curl -fsS https://portal.example.org/api/health/worker
+```
+
+## Monitoring and maintenance
+
+| Signal | Response |
+| --- | --- |
+| `live` fails | Check DNS, certificate, reverse proxy, memory and web process. |
+| `ready` fails | Check PostgreSQL connectivity, primary status, disk capacity, pool exhaustion and migration checksums. |
+| `worker` returns 503 | The last completed dispatch is missing or older than three minutes. Inspect the worker and pg-boss, then check per-store lag. The portal stays available. |
+| A single feed is late | Inspect [feed status and retry windows](src/ebay/README.md). Follow reconnect instructions or check permissions. A successful poll alone says nothing about the success of each feed. |
+| Mail delivery fails | Verify the provider and sender, inspect the redacted error event and reissue the invitation in Team. The previous link is invalidated. |
+
+Set up external monitoring for the URLs, certificate expiry, storage capacity, backup age, application errors and per-store freshness. A Docker health check alone does not page anyone. Restart policies apply to exited processes. Review `docker compose --env-file .env.deploy logs --since 30m web worker` on a trusted host. Do not enable access logs containing query strings, reset links, authorization headers, cookies or seller payloads.
+
+Schedule expired authentication data cleanup under the deployment account. The [maintenance SQL](deploy/maintenance.sql) processes at most 5,000 expired records per table per run. Review the grace periods before enabling it. It preserves audit records and deletion receipts.
+
+```sh
+docker compose --env-file .env.deploy exec -T db psql -X -v ON_ERROR_STOP=1 -U darklabs_owner -d darklabs < deploy/maintenance.sql
+```
+
+## Backups and recovery
+
+The Compose backup command writes a PostgreSQL custom archive to `backups/` or the directory in `BACKUP_DIR`. Use a protected encrypted filesystem, schedule backups to meet your loss tolerance and copy them to encrypted off-host storage. The archive contains sensitive data, including authentication records. Back up application secrets separately. The command neither encrypts nor uploads an archive. Monitor failures and protect any partial files.
+
+```sh
+npm run backup
+npm run backup:verify -- backups/CHOOSE-THE-CREATED-FILE.dump
+```
+
+Verification creates a randomly named, separate database on the same PostgreSQL instance. It restores the archive in a single transaction, checks migration records, admin membership and unscoped row isolation, then drops only the database it created. Use trusted archives and allow sufficient storage. Rehearse disaster recovery on a separate host as well.
+
+For a real recovery, stop traffic and job dispatch. Preserve the current database. Provision a new isolated stack with a new Compose project name, an empty database, the matching release and the original application secrets. Start only its `db` service. Restore to the fresh database with no cleanup or overwrite option.
+
+```sh
+docker compose -p darklabsrecovery --env-file .env.deploy up -d --wait db
+docker compose -p darklabsrecovery --env-file .env.deploy exec -T db pg_restore -U postgres --role=darklabs_owner --no-owner --exit-on-error --single-transaction --dbname=darklabs < backups/CHOOSE-THE-CREATED-FILE.dump
+```
+
+Before reconnecting, invalidate restored sessions, outstanding reset tokens and pending authorization attempts. Reconcile access changes, private invitation links, eBay account deletions and the receipt ledger that postdate the backup. Review queued jobs for stale work and check seller grants. Verify row isolation and financial totals, then re-enable one worker and route traffic only after approval. Never run two active stacks against restored copies of the same seller data.
+
+## Upgrades and alternative hosting
+
+Record the previous release and create a verified backup. Drain the proxy, web and worker. Build and tag the new image, run the migration and start the new processes. Allow 40 seconds for shutdown. The migration lock and checksums reject reordered or edited files. An incompatible committed migration requires a matching database and application rollback. Preserve the database volumes during ordinary upgrades.
+
+For managed hosting, use [.env.example](.env.example) and the [database guide](src/db/README.md). Use a dedicated non-superuser owner and server-verified TLS for remote PostgreSQL. Supply `sslmode=verify-full`. Keep runtime secrets in the host’s secret manager. Run `npm ci`, `npm run typecheck`, `npm test`, and `npm run build` in the build environment. Run `npm run db:setup -- --migrate-only` separately, or `npm run db:setup` with bootstrap variables for a first installation. Remove the bootstrap variables and run `npm run check:config -- --smtp` before launch. Supervise `npm start` on loopback behind a trusted HTTPS proxy and `npm run worker` separately. Adapt the proxy, backups and restore procedures to the host. The application role used for trusted services owns its tables. Keep that login entirely server-side.
+
+### Implementation references
+
+The release uses [Next.js nonce-based content security](https://nextjs.org/docs/app/guides/content-security-policy) with dynamic document rendering. Inline styles support the chart and component libraries. Password recovery follows the [Better Auth email and password flow](https://better-auth.com/docs/authentication/email-password) and the [OWASP recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html). Mail is sent through [Nodemailer SMTP](https://nodemailer.com/smtp). Backups use the [PostgreSQL logical dump and restore tools](https://www.postgresql.org/docs/current/backup-dump.html).

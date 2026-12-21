@@ -1,0 +1,64 @@
+import { generateWeeklyDrafts } from "../reporting/weekly"
+import { PgBoss } from "pg-boss"
+import { closeDb, initDb, poolSize } from "../db"
+import { config } from "./protocol"
+import { attachWorkers } from "./queue"
+
+async function main() {
+  if (!process.env.DATABASE_URL) throw new Error("The eBay worker requires PostgreSQL.")
+  const { env } = config()
+  await initDb()
+  const boss = new PgBoss({
+    connectionString: process.env.DATABASE_URL,
+    application_name: "darklabs-ebay",
+    max: poolSize(),
+    connectionTimeoutMillis: 10_000,
+  })
+  boss.on("error", (error) => console.error("eBay queue error", error.name))
+  const shutdown = new AbortController()
+  let stopping = false
+  const stop = async () => {
+    if (stopping) return
+    stopping = true
+    // Let short jobs finish. Interrupt pending fetches before pg-boss's drain
+    // deadline so interrupted sync history can be committed before pool close.
+    const abort = setTimeout(() => shutdown.abort(), 10_000)
+    const deadline = setTimeout(() => process.exit(1), 25_000)
+    try {
+      try {
+        await boss.stop({ graceful: true, timeout: 20_000 })
+      } finally {
+        shutdown.abort()
+        await closeDb()
+      }
+      console.info("eBay worker stopped", env)
+    } catch {
+      console.error("eBay worker shutdown failed")
+      process.exitCode = 1
+    } finally {
+      clearTimeout(abort)
+      deadline.unref()
+    }
+  }
+  process.on("SIGTERM", stop)
+  process.on("SIGINT", stop)
+  await boss.start()
+  if (stopping) return
+  await attachWorkers(boss, env, shutdown.signal)
+  if (stopping) return
+  const insights = "weekly-drafts-" + env
+  await boss.createQueue(insights, { policy: "exclusive", retryLimit: 3, retryDelay: 600 })
+  await boss.schedule(insights, "0 7 * * 1", null, { tz: "UTC" })
+  await boss.work(insights, async () => {
+    const result = await generateWeeklyDrafts()
+    if (result.failed) throw new Error("Some weekly reports need to be retried.")
+  })
+  console.info("eBay worker ready", env)
+}
+
+main().catch(() => {
+  console.error(
+    "eBay worker could not start. Check the PostgreSQL URL, database grants and eBay credentials.",
+  )
+  process.exit(1)
+})

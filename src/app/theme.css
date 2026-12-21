@@ -1,0 +1,284 @@
+/* Keep the agency's chosen colour on filled controls and lift its tint for dark surfaces. */
+:root {
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --radius: 0.55rem;
+}
+:root.dark {
+  --canvas: #0e1018;
+  --background: #171a25;
+  --foreground: #f0f1fa;
+  --muted: #a4acc3;
+  --border: #2b3040;
+  --brand-tint: color-mix(in srgb, var(--brand, #6455e9) 61%, white);
+  --primary: var(--brand-tint);
+  --button-fill: var(--brand, #6455e9);
+  --pale: color-mix(in srgb, var(--primary) 15%, var(--background));
+  --secondary: #282c3a;
+  --secondary-foreground: #e3e6f4;
+  --accent: #292e40;
+  --accent-foreground: var(--foreground);
+  --input: #3c4355;
+  --muted-bg: #232736;
+  --muted-foreground: var(--muted);
+  --card-foreground: var(--foreground);
+  --soft-ink: #d2d6e7;
+  --subtle-ink: var(--muted);
+  --soft-hover: #252a39;
+  --surface-soft: #1c202d;
+  --divider: var(--border);
+  --divider-bold: #505975;
+  --gain: #50d4a8;
+  --gain-bg: #15362f;
+  --loss: #ff8c90;
+  --loss-bg: #43262e;
+  --warning: #ffc36b;
+  --warning-bg: #422f20;
+  --info: #81b8ff;
+  --info-bg: #1a304f;
+  --auth-tint: #21253b;
+}
+.dark [data-slot="button"][data-variant="default"],
+.dark .step .complete {
+  background-color: var(--button-fill);
+}
+.dark [data-slot="button"][data-variant="default"]:hover {
+  background-color: color-mix(in srgb, var(--button-fill) 90%, white);
+}
+.dark .metric-label > span svg {
+  filter: brightness(1.24);
+}
+.dark select option {
+  background: var(--background);
+  color: var(--foreground);
+}
+.dark .panel {
+  box-shadow: 0 2px 6px #03061324;
+}
+.dark [data-slot="dialog-overlay"],
+.dark [data-slot="sheet-overlay"] {
+  background: #020411aa;
+}
+.dark .chart-panel path[stroke="#afb4c7"] {
+  stroke: #777e99;
+}
+.dark .legend i {
+  border-color: #777e99;
+}
+.theme-toggle {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--subtle-ink, #62697d);
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.theme-toggle:hover,
+.theme-toggle:focus-visible {
+  background: var(--pale);
+  color: var(--primary);
+}
+.tools .theme-toggle {
+  margin-inline: -4px -8px;
+}
+.ui-credits {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+  line-height: 1.6;
+}
+.ui-credits a {
+  color: var(--primary);
+  font-weight: 550;
+}
+.ui-credits a:hover {
+  text-decoration: underline;
+}
+.compare-metric {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.compare-metric > svg {
+  color: var(--muted);
+  opacity: 0.65;
+  transition: transform 0.2s;
+}
+.compare-metric:is(:hover, :focus-visible, [aria-expanded="true"]) > svg {
+  opacity: 1;
+  transform: translateX(2px);
+}
+.metric {
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.metric:has(.compare-metric:is(:hover, :focus-visible, [aria-expanded="true"])) {
+  border-color: color-mix(in srgb, var(--metric-color) 50%, var(--border));
+  box-shadow: 0 2px 14px color-mix(in srgb, var(--metric-color) 7%, transparent);
+}
+.metric .spark {
+  pointer-events: none;
+}
+.metric-comparison[data-slot] {
+  width: min(305px, calc(100vw - 24px));
+  padding: 16px 18px;
+  border-radius: 13px;
+}
+.metric-comparison h3 {
+  font-size: 14px;
+  font-weight: 640;
+  margin-bottom: 12px;
+}
+.metric-comparison dl {
+  display: grid;
+  gap: 9px;
+  font-size: 12.5px;
+}
+.metric-comparison dl div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.metric-comparison dl div:last-child {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.metric-comparison dt {
+  color: var(--subtle-ink, #636a7f);
+}
+.metric-comparison dd {
+  font-weight: 590;
+  font-variant-numeric: tabular-nums;
+}
+.auth-screen,
+.assistant-intro {
+  position: relative;
+  isolation: isolate;
+}
+.auth-screen {
+  padding: 64px 18px;
+  background: var(--canvas, #f6f8ff);
+}
+.auth-screen .theme-toggle {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  height: 38px;
+  width: 38px;
+}
+.auth-screen .login {
+  box-shadow: 0 18px 64px #12123812;
+}
+.assistant-intro {
+  border-radius: 12px;
+  padding: 22px 24px;
+  background: var(--surface-soft, #fafbff);
+}
+.assistant-intro p {
+  color: var(--soft-ink, #505770);
+  margin-top: 8px;
+  font-size: 13px;
+}
+.fancy-gradient {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.18;
+  border-radius: inherit;
+}
+.fancy-gradient svg {
+  position: absolute;
+  width: 56%;
+  filter: blur(clamp(54px, 8vw, 140px));
+}
+.assistant-intro .fancy-gradient {
+  opacity: 0.13;
+}
+.assistant-intro .fancy-gradient svg {
+  filter: blur(60px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fancy-gradient svg {
+    animation-name: background-gradient;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+  @keyframes background-gradient {
+    0%,
+    100% {
+      transform: translate(0, 0);
+    }
+    35% {
+      transform: translate(22%, -18%);
+    }
+    70% {
+      transform: translate(-12%, 12%);
+    }
+  }
+  /* Skiper 26's circle transition, centred on the button that started it. */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  ::view-transition-new(root) {
+    animation: darklabs-reveal 0.48s cubic-bezier(0.29, 0.74, 0.32, 1) both;
+  }
+  @keyframes darklabs-reveal {
+    from {
+      clip-path: circle(0 at var(--switch-x) var(--switch-y));
+    }
+    to {
+      clip-path: circle(150vmax at var(--switch-x) var(--switch-y));
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (max-width: 530px) {
+  .tools {
+    gap: 10px;
+  }
+  .tools .theme-toggle {
+    margin-inline: -2px -3px;
+  }
+  .crumb {
+    min-width: 0;
+  }
+  .crumb strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .compare-metric > svg {
+    display: none;
+  }
+  .assistant-intro {
+    padding: 16px;
+  }
+}
+@media (max-width: 365px) {
+  .tools {
+    gap: 6px;
+  }
+  .metric .spark {
+    width: 30%;
+  }
+}

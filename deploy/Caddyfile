@@ -1,0 +1,33 @@
+{
+  admin off
+  servers {
+    timeouts {
+      read_header 10s
+      read_body 30s
+      idle 90s
+    }
+  }
+  # Omit request details from error logs. OAuth callbacks carry private query strings.
+  log default {
+    exclude http.log.access http.log.error
+  }
+}
+
+{$APP_HOST} {
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    -Server
+  }
+  request_body {
+    max_size 128KB
+  }
+  reverse_proxy web:3000 {
+    header_up -Forwarded
+    header_up -CF-Connecting-IP
+    header_up -True-Client-IP
+    header_up X-Real-IP {remote_host}
+    header_up X-Forwarded-For {remote_host}
+    header_up X-Forwarded-Proto https
+    header_up X-Request-ID {http.request.uuid}
+  }
+}

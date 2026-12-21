@@ -1,0 +1,71 @@
+name: Release checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          # The Linux kernel generates a fresh bootstrap password inside the
+          # service. Setup uses the container's local Unix socket.
+          POSTGRES_PASSWORD_FILE: /proc/sys/kernel/random/uuid
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: Provision an isolated database and non-superuser owner
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          PG_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          set -euo pipefail
+          password="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres <<SQL
+          CREATE ROLE darklabs_member NOLOGIN NOINHERIT;
+          CREATE ROLE darklabs_worker NOLOGIN NOINHERIT;
+          CREATE ROLE darklabs_ci LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '$password';
+          GRANT darklabs_member, darklabs_worker TO darklabs_ci WITH SET TRUE;
+          CREATE DATABASE darklabs_ci OWNER darklabs_ci;
+          SQL
+          echo "DATABASE_URL=postgresql://darklabs_ci:$password@127.0.0.1:$PG_PORT/darklabs_ci" >> "$GITHUB_ENV"
+
+      - name: Apply migrations and verify a second deployment
+        run: |
+          npm run db:setup -- --migrate-only
+          npm run db:setup -- --migrate-only
+      - name: Check tenant isolation and database grants
+        run: npm run test:postgres
+      - name: Verify a worker poll with all HTTP disabled
+        run: node --import tsx src/ebay/worker-smoke.ts

@@ -1,0 +1,116 @@
+name: darklabs
+x-app: &app
+  image: ${DARKLABS_IMAGE:-darklabs:local}
+  build: .
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:size=96m,mode=1777
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 40s
+  environment: &runtime
+    DARKLABS_STAGE: ${DARKLABS_STAGE:-production}
+    DARKLABS_PRIVATE_DB: "1"
+    APP_HOST: ${APP_HOST:?Set APP_HOST}
+    DATABASE_URL: postgresql://darklabs_owner:${DB_PASSWORD:?Set DB_PASSWORD}@db:5432/darklabs
+    DB_POOL_MAX: ${DB_POOL_MAX:-10}
+    BETTER_AUTH_URL: ${BETTER_AUTH_URL:?Set BETTER_AUTH_URL}
+    BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?Set BETTER_AUTH_SECRET}
+    EBAY_ENV: ${EBAY_ENV:-production}
+    EBAY_CLIENT_ID: ${EBAY_CLIENT_ID:-}
+    EBAY_CLIENT_SECRET: ${EBAY_CLIENT_SECRET:-}
+    EBAY_RUNAME: ${EBAY_RUNAME:-}
+    EBAY_TOKEN_KEY: ${EBAY_TOKEN_KEY:?Set EBAY_TOKEN_KEY}
+    EBAY_SIGNING_PRIVATE_KEY: ${EBAY_SIGNING_PRIVATE_KEY:-}
+    EBAY_SIGNING_KEY_JWE: ${EBAY_SIGNING_KEY_JWE:-}
+    EBAY_DELETION_TOKEN: ${EBAY_DELETION_TOKEN:?Set EBAY_DELETION_TOKEN}
+    EBAY_DELETION_URL: ${EBAY_DELETION_URL:?Set EBAY_DELETION_URL}
+    SMTP_URL: ${SMTP_URL:-}
+    SMTP_FROM: ${SMTP_FROM:-}
+  networks: [data,edge]
+  logging: &logs
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "4"
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: darklabs
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      DARKLABS_DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./deploy/postgres-init.sql:/docker-entrypoint-initdb.d/01-darklabs.sql:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","postgres","-d","darklabs"]
+      start_period: 25s
+      interval: 5s
+      timeout: 4s
+      retries: 10
+    stop_grace_period: 60s
+    logging: *logs
+
+  migrate:
+    <<: *app
+    depends_on:
+      db: {condition: service_healthy}
+    command: ["node","--import","tsx","src/db/setup.ts","--migrate-only"]
+    restart: "no"
+
+  web:
+    <<: *app
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/api/health/ready',{signal:AbortSignal.timeout(8000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    <<: *app
+    command: ["node","--import","tsx","src/ebay/worker.ts"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD","node","--import","tsx","src/ops/worker-check.ts"]
+      interval: 45s
+      timeout: 17s
+      retries: 3
+      start_period: 75s
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      web: {condition: service_healthy}
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443"
+    environment:
+      APP_HOST: ${APP_HOST:?Set APP_HOST}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy-config:/config
+    networks: [edge]
+    logging: *logs
+
+networks:
+  data:
+    internal: true
+  edge: {}
+volumes:
+  postgres:
+  certificates:
+  caddy-config:

@@ -1,0 +1,211 @@
+import { z } from "zod"
+import { restrictToStore, type Tx } from "@/db"
+import { reconcile } from "@/ebay/data"
+import { type Access, body, check, email, id, Problem, title } from "./server"
+import { period } from "@/reporting/period"
+
+const url = z.union([
+  z.literal(""),
+  z
+    .url({ protocol: /^https$/ })
+    .max(1000)
+    .refine((value) => {
+      const parsed = URL.parse(value)
+      return parsed && !parsed.username && !parsed.password && !/[\p{Cc}]/u.test(value)
+    }, "Use a secure public URL without credentials."),
+])
+const branding = z.object({
+  weeklyDrafts: z.boolean().default(false),
+  support: z.union([email, z.literal("")]),
+  legal: url,
+  favicon: url,
+  assistant: z.boolean(),
+  storeLimit: z.number().int().min(0).max(5000),
+  reportTemplate: z.string().max(1000),
+  inviteTemplate: z.string().max(1000),
+})
+const status = z.enum(["todo", "in_progress", "done"])
+const required = (count: number) => check(count, "That record could not be found.", 404)
+
+export async function write(action: string, form: Record<string, unknown>, tx: Tx, ctx: Access) {
+  const { staff, agencyId, clientId, role, user } = ctx
+  if (action === "brand") {
+    check(role === "admin")
+    const b = branding.parse(form.branding)
+    const updated = await tx.query(
+      "update agencies set name=$2,logo_url=$3,brand_color=$4,branding=branding||$5::jsonb where id=$1",
+      [
+        agencyId,
+        title.parse(form.name),
+        url.parse(form.logo) || null,
+        z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/)
+          .parse(form.color),
+        JSON.stringify(b),
+      ],
+    )
+    required(updated.rowCount)
+    return
+  }
+  if (action === "revoke" || action === "remove") {
+    check(role === "admin")
+    if (action === "revoke") {
+      required(
+        (
+          await tx.query("delete from invitations where id=$1 and agency_id=$2 and accepted_at is null", [
+            id.parse(form.id),
+            agencyId,
+          ])
+        ).rowCount,
+      )
+      return
+    }
+    const removed = await tx.query(
+      "delete from memberships where id=$1 and agency_id=$2 and user_id<>$3 returning user_id,client_id,role",
+      [id.parse(form.id), agencyId, user.id],
+    )
+    required(removed.rowCount)
+    const member = removed.rows[0]
+    if (member.role === "admin") {
+      await tx.query("delete from invitations where agency_id=$1 and invited_by=$2 and accepted_at is null", [
+        agencyId,
+        member.user_id,
+      ])
+    }
+    await tx.query(
+      `update tasks set assignee_id=null where agency_id=$1 and assignee_id=$2
+      and ($3::text is null or client_id=$3) and status <> 'done'`,
+      [agencyId, member.user_id, member.client_id],
+    )
+    return
+  }
+  if (action === "confirm") {
+    check(role === "owner" && clientId)
+    required(
+      (
+        await tx.query("update clients set name=$3,business_confirmed=true where agency_id=$1 and id=$2", [
+          agencyId,
+          clientId,
+          title.parse(form.name),
+        ])
+      ).rowCount,
+    )
+    return
+  }
+  check(staff && clientId)
+  const group = [agencyId, clientId]
+  switch (action) {
+    case "note":
+      await tx.query(
+        "insert into notes(agency_id,client_id,author_id,body,internal) values($1,$2,$3,$4,$5)",
+        [...group, user.id, body.parse(form.body), z.boolean().parse(form.internal)],
+      )
+      break
+    case "task": {
+      const assigned = form.assignee ? id.parse(form.assignee) : null
+      if (assigned)
+        check(
+          (
+            await tx.query(
+              "select 1 from memberships where user_id=$3 and agency_id=$1 and (role='admin' or (role='operator' and client_id=$2))",
+              [...group, assigned],
+            )
+          ).rowCount,
+          "Choose a team member with access to this client.",
+          400,
+        )
+      await tx.query(
+        "insert into tasks(agency_id,client_id,title,description,assignee_id,due_date,priority,internal) values($1,$2,$3,$4,$5,$6,$7,$8)",
+        [
+          ...group,
+          title.parse(form.title),
+          form.description ? body.parse(form.description) : null,
+          assigned,
+          form.due ? z.iso.date().parse(form.due) : null,
+          z.enum(["low", "medium", "high"]).parse(form.priority),
+          z.boolean().parse(form.internal),
+        ],
+      )
+      break
+    }
+    case "task-status":
+      required(
+        (
+          await tx.query("update tasks set status=$4 where agency_id=$1 and client_id=$2 and id=$3", [
+            ...group,
+            id.parse(form.id),
+            status.parse(form.status),
+          ])
+        ).rowCount,
+      )
+      break
+    case "report": {
+      const { start, end } = period(z.iso.date().parse(form.start), z.iso.date().parse(form.end))
+      const values = [...group, title.parse(form.title), start, end, body.parse(form.body)]
+      if (form.id)
+        required(
+          (
+            await tx.query(
+              "update reports set title=$3,period_start=$4,period_end=$5,body=$6 where agency_id=$1 and client_id=$2 and id=$7 and not published",
+              [...values, id.parse(form.id)],
+            )
+          ).rowCount,
+        )
+      else
+        await tx.query(
+          "insert into reports(agency_id,client_id,title,period_start,period_end,body) values($1,$2,$3,$4,$5,$6)",
+          values,
+        )
+      break
+    }
+    case "publish":
+      required(
+        (
+          await tx.query("update reports set published=$4 where agency_id=$1 and client_id=$2 and id=$3", [
+            ...group,
+            id.parse(form.id),
+            z.boolean().parse(form.published),
+          ])
+        ).rowCount,
+      )
+      break
+    case "cost": {
+      const store = id.parse(form.storeId),
+        sku = z
+          .string()
+          .max(256)
+          .refine((value) => !!value.trim(), "A product SKU is required.")
+          .parse(form.sku)
+      check(
+        (
+          await tx.query("select 1 from stores where agency_id=$1 and client_id=$2 and id=$3", [
+            ...group,
+            store,
+          ])
+        ).rowCount,
+      )
+      check(
+        (
+          await tx.query(
+            `select 1 where
+        exists(select 1 from listings where store_id=$1 and sku=$2)
+        or exists(select 1 from order_items where store_id=$1 and sku=$2)`,
+            [store, sku],
+          )
+        ).rowCount,
+        "Select an existing product in this store.",
+        400,
+      )
+      await tx.query(
+        "insert into costs(agency_id,client_id,store_id,sku,unit_cost) values($1,$2,$3,$4,$5) on conflict(store_id,sku) do update set unit_cost=excluded.unit_cost",
+        [...group, store, sku, z.number().int().min(0).max(99999999).parse(form.cost)],
+      )
+      await restrictToStore(tx, agencyId, clientId, store)
+      await reconcile(tx, { agency_id: agencyId, client_id: clientId, store_id: store }, sku)
+      break
+    }
+    default:
+      throw new Problem("Unknown action.", 404)
+  }
+}

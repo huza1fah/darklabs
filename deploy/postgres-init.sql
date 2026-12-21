@@ -1,0 +1,10 @@
+\set ON_ERROR_STOP on
+\getenv app_password DARKLABS_DB_PASSWORD
+CREATE ROLE darklabs_member NOLOGIN NOINHERIT;
+CREATE ROLE darklabs_worker NOLOGIN NOINHERIT;
+CREATE ROLE darklabs_owner LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
+GRANT darklabs_member, darklabs_worker TO darklabs_owner;
+ALTER DATABASE darklabs OWNER TO darklabs_owner;
+REVOKE ALL ON DATABASE darklabs FROM PUBLIC;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT ALL ON SCHEMA public TO darklabs_owner;
