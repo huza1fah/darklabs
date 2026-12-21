@@ -64,6 +64,40 @@ function Step({ n, title }: { n: number; title: string }) {
   )
 }
 
+function SigningKeys() {
+  return (
+    <>
+      <p>
+        Create an Ed25519 or RSA key pair for this production app in eBay Key Management. Paste the private
+        key and matching public key JWE below.{" "}
+        <a
+          href="https://developer.ebay.com/develop/guides/sell/digital-signatures-for-apis"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-primary underline underline-offset-2"
+        >
+          eBay signing guide <ArrowUpRight className="inline size-3.5" />
+        </a>
+      </p>
+      <Field label="Private signing key (PKCS#8)">
+        <Textarea
+          name="signingPrivateKey"
+          rows={3}
+          required
+          spellCheck={false}
+          autoCapitalize="none"
+          autoCorrect="off"
+          placeholder="PEM or base64"
+          className="font-mono [-webkit-text-security:disc]"
+        />
+      </Field>
+      <Field label="Public key JWE">
+        <Input name="signingKeyJwe" type="password" autoComplete="off" required pattern=".*\S.*" />
+      </Field>
+    </>
+  )
+}
+
 export function EbaySetup() {
   const [setup, setSetup] = useState<Setup>()
   const [attempt, retry] = useState(0)
@@ -72,6 +106,7 @@ export function EbaySetup() {
   const [token, setToken] = useState("")
   const [finance, setFinance] = useState(false)
   const [revealError, setRevealError] = useState("")
+  const addFinance = setup?.managed && setup.configured && !setup.finance
 
   useEffect(() => {
     let active = true
@@ -129,12 +164,16 @@ export function EbaySetup() {
     setError("")
     try {
       const { ok } = await api<{ ok: boolean }>(endpoint, {
-        action: "save",
         password: fields.get("password"),
-        clientId: value("clientId"),
-        clientSecret: value("clientSecret"),
-        ruName: value("ruName"),
-        ...(finance && {
+        ...(addFinance
+          ? { action: "finance" }
+          : {
+              action: "save",
+              clientId: value("clientId"),
+              clientSecret: value("clientSecret"),
+              ruName: value("ruName"),
+            }),
+        ...((finance || addFinance) && {
           signingPrivateKey: value("signingPrivateKey"),
           signingKeyJwe: value("signingKeyJwe"),
         }),
@@ -143,7 +182,14 @@ export function EbaySetup() {
       form.reset()
       location.reload()
     } catch (e) {
-      setError(message(e, "Couldn’t verify and save the application. Try again in a moment."))
+      setError(
+        message(
+          e,
+          addFinance
+            ? "Couldn’t save the signing keys. Try again in a moment."
+            : "Couldn’t verify and save the application. Try again in a moment.",
+        ),
+      )
       setBusy(undefined)
     }
   }
@@ -171,6 +217,63 @@ export function EbaySetup() {
       </p>
     )
 
+  const confirm = (
+    <>
+      <Field
+        label={addFinance ? "Confirm with your DarkLabs password" : "Re-enter your DarkLabs password to save"}
+      >
+        <Input
+          name="password"
+          type="password"
+          autoComplete="off"
+          required
+          maxLength={128}
+          disabled={!!busy}
+        />
+      </Field>
+      {error && (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      )}
+      <p className="text-xs leading-5 text-muted-foreground">
+        {addFinance
+          ? "You can add these keys once. Replacing them requires server access."
+          : "Double-check the RuName. You can save the app once. Replacing its credentials requires server access."}
+      </p>
+      <Button type="submit" disabled={!!busy}>
+        {busy === "save" ? <LoaderCircle className="animate-spin" /> : <ShieldCheck />}
+        {busy === "save" ? "Saving…" : addFinance ? "Add signing keys" : "Save eBay application"}
+      </Button>
+    </>
+  )
+
+  if (addFinance)
+    return (
+      <form
+        method="post"
+        aria-label="Add eBay signing keys"
+        autoComplete="off"
+        onSubmit={save}
+        className="grid min-w-0 gap-3.5 text-[13px] leading-5 [overflow-wrap:anywhere]"
+      >
+        <div className="flex items-start gap-3 rounded-xl bg-primary/5 p-3.5">
+          <CheckCircle2 className="size-5 text-primary" />
+          <div className="space-y-1">
+            <strong>eBay application configured</strong>
+            <p>Adding keys keeps your current app and store connections in place.</p>
+          </div>
+        </div>
+        <h3 className="text-sm font-semibold">Enable fee imports for this installation</h3>
+        <SigningKeys />
+        <p className="rounded-lg border bg-muted/50 p-3">
+          After saving, each store owner must choose <strong>Reconnect eBay</strong> in Stores and sign in
+          with the original seller account to grant finance access.
+        </p>
+        {confirm}
+      </form>
+    )
+
   if (setup.configured || !setup.managed)
     return (
       <div className="flex items-start gap-3 rounded-xl border bg-muted/50 p-4 text-sm">
@@ -183,7 +286,11 @@ export function EbaySetup() {
               : "Your server administrator can set up the eBay application for this installation."}
           </p>
           {setup.configured && (
-            <p className="text-xs">Fee imports {setup.finance ? "enabled" : "disabled"}</p>
+            <p className="text-xs leading-5">
+              {setup.finance
+                ? "Signing keys saved. For stores connected before setup, the owner must reconnect in Stores to grant finance access."
+                : "Ask your server administrator to add signing keys for fee imports."}
+            </p>
           )}
         </div>
       </div>
@@ -293,49 +400,9 @@ export function EbaySetup() {
           <p className="text-xs leading-5 text-muted-foreground">
             Only fee imports need finance signing keys. Without fees, net profit stays incomplete.
           </p>
-          {finance && (
-            <>
-              <p>Use a matching private key and public key JWE from eBay Key Management.</p>
-              <Field label="Private signing key (PKCS#8)">
-                <Textarea
-                  name="signingPrivateKey"
-                  rows={3}
-                  required
-                  spellCheck={false}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  placeholder="PEM or base64"
-                  className="font-mono [-webkit-text-security:disc]"
-                />
-              </Field>
-              <Field label="Signing key JWE">
-                <Input name="signingKeyJwe" type="password" autoComplete="off" required pattern=".*\S.*" />
-              </Field>
-            </>
-          )}
+          {finance && <SigningKeys />}
         </div>
-        <Field label="Re-enter your DarkLabs password to save">
-          <Input
-            name="password"
-            type="password"
-            autoComplete="off"
-            required
-            maxLength={128}
-            disabled={!!busy}
-          />
-        </Field>
-        {error && (
-          <p role="alert" className="text-destructive">
-            {error}
-          </p>
-        )}
-        <p className="text-xs leading-5 text-muted-foreground">
-          Double-check the RuName. You can save this app once. Future changes require server access.
-        </p>
-        <Button type="submit" disabled={!!busy}>
-          {busy === "save" ? <LoaderCircle className="animate-spin" /> : <ShieldCheck />}
-          {busy === "save" ? "Saving…" : "Save eBay application"}
-        </Button>
+        {confirm}
       </form>
     </div>
   )

@@ -4,8 +4,8 @@ import { chmod, mkdtemp, readFile, readdir, rmdir, stat, unlink, writeFile } fro
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test, type TestContext } from "node:test"
-import { deletionToken, isManaged, loadManaged, saveManaged } from "./managed"
-import { EbayError, scopeRoot } from "./protocol"
+import { addManagedFinance, deletionToken, isManaged, loadManaged, saveManaged } from "./managed"
+import { config, EbayError, open, scopeRoot, seal } from "./protocol"
 
 const input = {
   clientId: "app-PRD-123",
@@ -93,11 +93,11 @@ test("only the chosen signed-in admin can configure the app after password re-en
   process.env.DARKLABS_EBAY_AGENCY_ID = "a"
   process.env.DARKLABS_EBAY_ADMIN_ID = admin.id
   const get = (cookie: string) => GET(new Request(base + "/api/ebay/setup", { headers: { cookie } }))
-  const post = (body: object, origin = base) =>
+  const post = (body: object, origin = base, session = cookie) =>
     POST(
       new Request(base + "/api/ebay/setup", {
         method: "POST",
-        headers: { cookie, origin, "content-type": "application/json" },
+        headers: { cookie: session, origin, "content-type": "application/json" },
         body: JSON.stringify(body),
       }),
     )
@@ -119,7 +119,19 @@ test("only the chosen signed-in admin can configure the app after password re-en
   assert.equal((await post(save)).status, 200)
   assert.equal((await post(save)).status, 409)
   assert.equal((await post({ action: "reveal", password })).status, 200)
-  assert.ok(!(await (await get(cookie)).text()).includes(input.clientSecret))
+  assert.equal((await (await get(cookie)).json()).finance, false)
+  const { pair, der } = signingFixture("pem")
+  const finance = { action: "finance", password, ...pair }
+  assert.equal((await post(finance, base, otherCookie)).status, 403)
+  assert.equal((await post({ ...finance, password: "incorrect" })).status, 403)
+  const enabled = await post(finance)
+  assert.equal(enabled.status, 200)
+  assert.deepEqual(await enabled.json(), { ok: true })
+  assert.equal((await post(finance)).status, 409)
+  const status = await (await get(cookie)).text()
+  assert.equal(JSON.parse(status).finance, true)
+  for (const value of [input.clientSecret, pair.signingKeyJwe, der, deletionToken(), password])
+    assert.ok(!status.includes(value))
   await withAdmin((tx) => tx.query("delete from memberships where user_id=$1", [admin.id]))
   assert.equal((await get(cookie)).status, 403)
 })
@@ -238,18 +250,26 @@ test("invalid inputs and upstream errors never expose or persist credentials", a
   await assert.rejects(saveManaged(input), rejected(503))
 })
 
+function signingFixture(format: "pem" | "der") {
+  const { privateKey } = generateKeyPairSync("ed25519")
+  const der = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64")
+  const signingPrivateKey =
+    format === "der" ? der : privateKey.export({ format: "pem", type: "pkcs8" }).toString()
+  const header = Buffer.from(JSON.stringify({ alg: "A256GCMKW", enc: "A256GCM" })).toString("base64url")
+  const signingKeyJwe = [
+    header,
+    ...[32, 12, 100, 16].map((bytes) => randomBytes(bytes).toString("base64url")),
+  ].join(".")
+  return { der, pair: { signingPrivateKey, signingKeyJwe } }
+}
+
 for (const format of ["pem", "der"] as const) {
   test("concurrent saves preserve one keyset including " + format + " signing material", async (t) => {
-    const { dir } = await setup(t)
-    const { privateKey } = generateKeyPairSync("ed25519")
-    const der = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64")
-    const signingPrivateKey =
-      format === "der" ? der : privateKey.export({ format: "pem", type: "pkcs8" }).toString()
-    const header = Buffer.from(JSON.stringify({ alg: "A256GCMKW", enc: "A256GCM" })).toString("base64url")
-    const signingKeyJwe = [
-      header,
-      ...[32, 12, 100, 16].map((bytes) => randomBytes(bytes).toString("base64url")),
-    ].join(".")
+    const { dir, path } = await setup(t)
+    const {
+      der,
+      pair: { signingPrivateKey, signingKeyJwe },
+    } = signingFixture(format)
     globalThis.fetch = async () => success()
     const results = await Promise.allSettled(
       ["app-a", "app-b"].map((clientId) =>
@@ -267,5 +287,102 @@ for (const format of ["pem", "der"] as const) {
     assert.equal(process.env.EBAY_TOKEN_KEY, token)
     assert.equal(process.env.EBAY_SIGNING_PRIVATE_KEY, der)
     assert.equal(process.env.EBAY_SIGNING_KEY_JWE, signingKeyJwe)
+    const bytes = await readFile(path)
+    await assert.rejects(addManagedFinance(signingFixture(format).pair), rejected(409))
+    assert.deepEqual(await readFile(path), bytes)
   })
 }
+
+test("finance setup is additive, survives reload and keeps old encrypted seller grants usable", async (t) => {
+  const { dir, path } = await setup(t)
+  let requests = 0
+  globalThis.fetch = async () => {
+    requests++
+    return success()
+  }
+  await saveManaged(input)
+  assert.equal(config().finance, false)
+  const bytes = await readFile(path)
+  const key = process.env.EBAY_TOKEN_KEY
+  const proof = process.env.EBAY_DELETION_TOKEN
+  const store = { agency_id: "a", client_id: "c", store_id: "s" }
+  const grant = { access: secret(), refresh: secret(), expires: Date.now() + 7200000, finance: false }
+  const sealed = seal(store, grant)
+
+  // Simulate setup from a different replica without any in-memory app config.
+  clearRuntime()
+  const attempts = [signingFixture("pem"), signingFixture("der")]
+  const results = await Promise.allSettled(attempts.map(({ pair }) => addManagedFinance(pair)))
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1)
+  for (const r of results) if (r.status === "rejected") rejected(409)(r.reason)
+  const winner = attempts[results.findIndex((r) => r.status === "fulfilled")]
+  const updated = await readFile(path)
+  assert.notDeepEqual(updated, bytes)
+  assert.deepEqual(await readdir(dir), ["credentials.v1"])
+  if (process.platform !== "win32") assert.equal((await stat(path)).mode & 0o777, 0o600)
+  for (const field of [...Object.values(input), key!, proof!, winner.der, winner.pair.signingKeyJwe]) {
+    assert.equal(updated.includes(field), false)
+  }
+  assert.equal(config().finance, true)
+  assert.deepEqual(open(store, sealed), grant)
+  clearRuntime()
+  assert.equal(await loadManaged(), true)
+  assert.equal(process.env.EBAY_CLIENT_ID, input.clientId)
+  assert.equal(process.env.EBAY_CLIENT_SECRET, input.clientSecret)
+  assert.equal(process.env.EBAY_RUNAME, input.ruName)
+  assert.equal(process.env.EBAY_TOKEN_KEY, key)
+  assert.equal(process.env.EBAY_DELETION_TOKEN, proof)
+  assert.equal(process.env.EBAY_DELETION_URL, "https://portal.example.test/api/ebay/deletion")
+  assert.equal(process.env.EBAY_SIGNING_PRIVATE_KEY, winner.der)
+  assert.equal(process.env.EBAY_SIGNING_KEY_JWE, winner.pair.signingKeyJwe)
+  assert.equal(process.env.DARKLABS_PORTAL_ONLY, "1")
+  assert.ok(config().scopes.includes(scopeRoot + "/sell.finances"))
+  assert.deepEqual(open(store, sealed), grant)
+  await assert.rejects(addManagedFinance(signingFixture("der").pair), rejected(409))
+  await assert.rejects(saveManaged(input), rejected(409))
+  assert.deepEqual(await readFile(path), updated)
+  assert.equal(requests, 1)
+})
+
+test("finance setup rejects invalid, missing, locked or damaged configuration without replacing it", async (t) => {
+  const { dir, path } = await setup(t)
+  const { pair } = signingFixture("pem")
+  await assert.rejects(addManagedFinance(pair), rejected(409))
+  assert.deepEqual(await readdir(dir), [])
+  globalThis.fetch = async () => success()
+  await saveManaged(input)
+  const bytes = await readFile(path)
+  for (const invalid of [
+    {},
+    { signingPrivateKey: pair.signingPrivateKey },
+    { signingKeyJwe: pair.signingKeyJwe },
+    { signingPrivateKey: "", signingKeyJwe: " " },
+    { ...pair, signingPrivateKey: "private-value" },
+    { ...pair, signingKeyJwe: "invalid" },
+    { ...pair, clientId: "different" },
+    { ...pair, clientSecret: "private-value" },
+    { ...pair, tokenKey: secret() },
+    { ...pair, password: "private-value" },
+  ])
+    await assert.rejects(addManagedFinance(invalid), rejected(400))
+  const pending = join(dir, ".credentials.v1.finance-pending")
+  await writeFile(pending, "in use")
+  await assert.rejects(addManagedFinance(pair), rejected(409))
+  assert.equal(await readFile(pending, "utf8"), "in use")
+  await unlink(pending)
+  assert.deepEqual(await readFile(path), bytes)
+  assert.equal(config().finance, false)
+  clearRuntime()
+  const master = process.env.DARKLABS_EBAY_KEY!
+  process.env.DARKLABS_EBAY_KEY = secret()
+  await assert.rejects(addManagedFinance(pair), rejected(503))
+  assert.deepEqual(await readFile(path), bytes)
+  process.env.DARKLABS_EBAY_KEY = master
+  bytes[bytes.length - 1] ^= 1
+  await writeFile(path, bytes)
+  await assert.rejects(addManagedFinance(pair), rejected(503))
+  assert.deepEqual(await readFile(path), bytes)
+  assert.deepEqual(await readdir(dir), ["credentials.v1"])
+  assert.equal(process.env.EBAY_SIGNING_PRIVATE_KEY, undefined)
+  assert.equal(process.env.EBAY_TOKEN_KEY, undefined)
+})

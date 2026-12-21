@@ -3,6 +3,7 @@ import { withAdmin, withStore, type Tx } from "../db"
 import { reconcile, saveFinance, saveListings, saveOrders } from "./data"
 import { normaliseOrder, normaliseFinance, normaliseListing } from "./normalise"
 import { config, grant, EbayError, hash, open, read, scope, seal, type Store, type Tokens } from "./protocol"
+import { isManaged, loadManaged } from "./managed"
 
 const channels = ["orders", "listings", "finance", "reconcile"] as const
 type Channel = (typeof channels)[number]
@@ -15,6 +16,9 @@ const cadence = { orders: 5 * minute, listings: 45 * minute, finance: 60 * minut
 
 /** Only scope identifiers are sent to pg-boss. No grant material or customer data. */
 export async function dueJobs(now = Date.now()): Promise<Job[]> {
+  // The app can enable signing without restarting the production worker.
+  if (isManaged() && !config().finance) await loadManaged()
+  const { env, finance } = config()
   return withAdmin(async (tx) => {
     const { rows } = await tx.query<
       Job & { started_at: Date | null; retry_at: Date | null; status: string | null }
@@ -30,10 +34,11 @@ export async function dueJobs(now = Date.now()): Promise<Job[]> {
         ORDER BY started_at DESC LIMIT 1
       ) h ON true
       WHERE s.status IN ('importing','connected') AND split_part(s.seller_id,':',1)=$2`,
-      [[...channels], config().env],
+      [channels.filter((k) => k !== "finance" || finance), env],
     )
     return rows
       .filter((row) => {
+        if (row.kind === "finance" && row.status === "consent_required") return false
         if (row.kind === "reconcile") {
           // First sweep after 02:00 UTC, with a catch-up on worker restart.
           const midnight = Math.floor(now / day) * day
@@ -130,11 +135,7 @@ async function importPages(job: Lease, since: Date | null, until: Date, signal?:
   const signed = kind === "finance"
   let tokens = await credentials(job, signal)
   if (signed && (!finance || !tokens.finance)) {
-    throw new EbayError(
-      "Configure eBay signing keys and reconnect for finance access.",
-      503,
-      new Date(Date.now() + day),
-    )
+    throw new Superseded()
   }
   const url =
     kind === "orders"
@@ -212,9 +213,9 @@ async function importPages(job: Lease, since: Date | null, until: Date, signal?:
         })
       }
       if (!page.next && count >= page.total) break
-      // Inventory offsets are page numbers. The other APIs count records.
-      // Never follow a remote pagination URL with the seller's credential.
-      offset += kind === "listings" ? 1 : rows.length
+      // Offsets count records, including Inventory. Never follow an upstream
+      // pagination URL with a seller token.
+      offset += rows.length
     }
     if (kind === "listings") {
       return Array.from(stock.values())
@@ -225,9 +226,10 @@ async function importPages(job: Lease, since: Date | null, until: Date, signal?:
 export async function runJob(job: Job, signal?: AbortSignal) {
   if (!channels.includes(job.kind)) throw new Error("Unknown eBay job.")
   signal?.throwIfAborted()
+  if (job.kind === "finance" && !config().finance) return
   let runId: string | undefined
   try {
-    const run = await scoped(job, async (tx) => {
+    const run = await scoped(job, async (tx, encrypted) => {
       await tx.query(
         `
         UPDATE sync_history SET status='failed',finished_at=now(),error='Interrupted import.'
@@ -240,13 +242,26 @@ export async function runJob(job: Job, signal?: AbortSignal) {
       )
       if (active.rowCount) throw new Superseded()
       // An older queued message may start after the previous run requested a pause.
-      const latest = await tx.query<{ deferred: boolean }>(
+      const latest = await tx.query<{ deferred: boolean; status: string }>(
         `
-        SELECT retry_at > clock_timestamp() AS deferred FROM sync_history
+        SELECT retry_at > clock_timestamp() AS deferred,status FROM sync_history
         WHERE store_id=$1 AND kind=$2 AND started_at >= $3::timestamptz
         ORDER BY started_at DESC LIMIT 1`,
         [job.store_id, job.kind, job.revision],
       )
+      if (job.kind === "finance") {
+        if (latest.rows[0]?.status === "consent_required") throw new Superseded()
+        if (!open(job, encrypted).finance) {
+          // A refresh cannot add scope. One marker per consent revision leaves
+          // the successful finance cursor and the other feeds untouched.
+          await tx.query(
+            `insert into sync_history (agency_id,client_id,store_id,kind,status,finished_at,error)
+             values ($1,$2,$3,'finance','consent_required',now(),'Reconnect eBay to grant finance access.')`,
+            [...scope(job)],
+          )
+          return null
+        }
+      }
       if (latest.rows[0]?.deferred) throw new Superseded()
       const cursor = await tx.query<{ started_at: Date }>(
         `
@@ -262,6 +277,7 @@ export async function runJob(job: Job, signal?: AbortSignal) {
       )
       return { ...rows[0], since: cursor.rows[0]?.started_at ?? null }
     })
+    if (!run) return
     runId = run.id
     const lease = { ...job, runId }
     const stock =

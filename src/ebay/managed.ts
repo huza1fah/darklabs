@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHmac, createPrivateKey, randomBytes } from "node:crypto"
 import { constants } from "node:fs"
-import { link, lstat, mkdir, open, unlink } from "node:fs/promises"
+import { link, lstat, mkdir, open, rename, unlink } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
 import { z } from "zod"
 import { EbayError, scopeRoot } from "./protocol"
@@ -13,6 +13,8 @@ const unreadable = () => new EbayError("Unable to read the protected eBay config
 const conflict = () => new EbayError("The eBay application has already been configured.", 409)
 const badFinance = () =>
   new EbayError("Check the eBay signing private key and corresponding public key JWE.", 400)
+const missingApp = () =>
+  new EbayError("Configure the eBay application before adding finance signing keys.", 409)
 
 export function isManaged(): boolean {
   return !!(process.env.DARKLABS_EBAY_DIR && process.env.DARKLABS_EBAY_KEY)
@@ -68,6 +70,7 @@ const appFields = z.strictObject({
   signingPrivateKey: z.string().trim().max(16384).optional(),
   signingKeyJwe: z.string().trim().max(16384).optional(),
 })
+const financeFields = appFields.pick({ signingPrivateKey: true, signingKeyJwe: true }).required()
 type Credentials = z.infer<typeof appFields> & { tokenKey: string }
 
 function normalise(input: unknown) {
@@ -76,6 +79,10 @@ function normalise(input: unknown) {
   const { clientId, clientSecret, ruName, signingPrivateKey, signingKeyJwe } = parsed.data
   const app = { clientId, clientSecret, ruName }
   if (!signingPrivateKey && !signingKeyJwe) return app
+  return { ...app, ...normaliseFinance(signingPrivateKey, signingKeyJwe) }
+}
+
+function normaliseFinance(signingPrivateKey?: string, signingKeyJwe?: string) {
   if (!signingPrivateKey || !signingKeyJwe) throw badFinance()
   try {
     // The JWE is opaque to us. Check compact serialization and its protected
@@ -104,7 +111,6 @@ function normalise(input: unknown) {
     if (privateKey.asymmetricKeyType !== "ed25519" && privateKey.asymmetricKeyType !== "rsa")
       throw badFinance()
     return {
-      ...app,
       signingPrivateKey: privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
       signingKeyJwe,
     }
@@ -195,8 +201,11 @@ async function checkDirectory(dir: string) {
   if (!info.isDirectory() || (process.platform !== "win32" && (info.mode & 0o022) !== 0)) throw unsupported()
 }
 
-async function load(): Promise<boolean> {
-  const { dir, target, key } = storage()
+async function readCredentials({
+  dir,
+  target,
+  key,
+}: ReturnType<typeof storage>): Promise<Credentials | null> {
   try {
     await checkDirectory(dir)
     const stat = await lstat(target)
@@ -214,16 +223,21 @@ async function load(): Promise<boolean> {
         (process.platform !== "win32" && (current.mode & 0o077) !== 0)
       )
         throw unreadable()
-      const credentials = decrypt(await file.readFile(), key)
-      activate(credentials)
-      return true
+      return decrypt(await file.readFile(), key)
     } finally {
       await file.close()
     }
   } catch (error) {
-    if (fileError(error, "ENOENT")) return false
+    if (fileError(error, "ENOENT")) return null
     throw unreadable()
   }
+}
+
+async function load(): Promise<boolean> {
+  const credentials = await readCredentials(storage())
+  if (!credentials) return false
+  activate(credentials)
+  return true
 }
 
 let reading: Promise<boolean> | undefined
@@ -235,21 +249,36 @@ export async function loadManaged(): Promise<boolean> {
   return reading
 }
 
-async function publish(dir: string, target: string, contents: Buffer) {
-  // A hard link is an atomic create-if-absent on the same filesystem. A competing
-  // web replica can never replace an existing key or expose half-written bytes.
-  const path = join(dir, "." + randomBytes(16).toString("hex") + ".tmp")
+async function publish(
+  { dir, target, key }: ReturnType<typeof storage>,
+  mode: "create" | "finance",
+  prepare: () => Credentials | Promise<Credentials>,
+) {
+  // For finance, the staging file is also an exclusive cross-process lock.
+  // Acquire it before reading the existing file. A crash before rename leaves
+  // the original intact and blocks further writes until an offline cleanup.
+  const path =
+    mode === "finance"
+      ? join(dir, "." + fileName + ".finance-pending")
+      : join(dir, "." + randomBytes(16).toString("hex") + ".tmp")
   const file = await open(path, "wx", 0o600)
+  let moved = false
   try {
     try {
-      await file.writeFile(contents)
+      await file.writeFile(encrypt(await prepare(), key))
       await file.sync()
     } finally {
       await file.close()
     }
-    await link(path, target)
+    if (mode === "finance") {
+      await rename(path, target)
+      moved = true
+    } else {
+      // Initial setup must never replace a file published by another replica.
+      await link(path, target)
+    }
   } finally {
-    await unlink(path)
+    if (!moved) await unlink(path)
   }
   if (process.platform !== "win32") {
     const directory = await open(dir, "r")
@@ -259,11 +288,16 @@ async function publish(dir: string, target: string, contents: Buffer) {
       await directory.close()
     }
   }
+  // A concurrent reader may still hold the old inode. Wait for it before
+  // loading the committed configuration into this process.
+  await reading?.catch(() => {})
+  if (!(await loadManaged())) throw unreadable()
 }
 
 export async function saveManaged(input: unknown): Promise<void> {
   try {
-    const { dir, target, key } = storage()
+    const store = storage()
+    const { dir, target } = store
     deletionUrl()
     const app = normalise(input)
     await mkdir(dir, { recursive: true, mode: 0o700 })
@@ -274,12 +308,35 @@ export async function saveManaged(input: unknown): Promise<void> {
     })
     if (existing) throw conflict()
     await validateApplication(app.clientId, app.clientSecret)
-    const credentials = { ...app, tokenKey: randomBytes(32).toString("base64") }
-    await publish(dir, target, encrypt(credentials, key))
-    activate(credentials)
+    await publish(store, "create", () => ({ ...app, tokenKey: randomBytes(32).toString("base64") }))
   } catch (error) {
     if (error instanceof EbayError) throw error
     if (fileError(error, "EEXIST")) throw conflict()
     throw new EbayError("The protected eBay configuration could not be saved.", 503)
+  }
+}
+
+export async function addManagedFinance(input: unknown): Promise<void> {
+  try {
+    const store = storage()
+    deletionUrl()
+    const parsed = financeFields.safeParse(input)
+    if (!parsed.success) throw badFinance()
+    const pair = normaliseFinance(parsed.data.signingPrivateKey, parsed.data.signingKeyJwe)
+    await checkDirectory(store.dir)
+    await publish(store, "finance", async () => {
+      const current = await readCredentials(store)
+      if (!current) throw missingApp()
+      if (current.signingPrivateKey || current.signingKeyJwe)
+        throw new EbayError("Finance signing keys are already configured.", 409)
+      // Preserve the original token key and app identity from authenticated
+      // storage. Existing grants retain their originally consented scopes.
+      return { ...current, ...pair }
+    })
+  } catch (error) {
+    if (error instanceof EbayError) throw error
+    if (fileError(error, "ENOENT")) throw missingApp()
+    if (fileError(error, "EEXIST")) throw new EbayError("Finance key setup is already in progress.", 409)
+    throw new EbayError("The eBay finance signing keys could not be saved.", 503)
   }
 }

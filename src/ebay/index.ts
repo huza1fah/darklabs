@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { z } from "zod"
 import { withAdmin, type Tx } from "../db"
-import { config, EbayError, ebayConfigured, grant, hash, read, scope, seal } from "./protocol"
+import { config, EbayError, ebayConfigured, grant, hash, read, scope, scopeRoot, seal } from "./protocol"
 
 export { EbayError, ebayConfigured }
 export { ebayDeletion } from "./notifications"
@@ -38,7 +38,7 @@ async function owner(tx: Tx, userId: string, clientId: string, storeId: string |
 export async function startEbay(userId: string, clientId: string, storeId?: string): Promise<string> {
   if (!ebayConfigured())
     throw new EbayError("Set up PostgreSQL and eBay credentials to connect a live store.", 503)
-  const { auth, id, ruName, scopes } = config()
+  const { auth, id, ruName, scopes, finance } = config()
   const state = randomBytes(32).toString("base64url")
   await withAdmin(async (tx) => {
     const { agency } = await owner(tx, userId, clientId, storeId ?? null)
@@ -52,7 +52,9 @@ export async function startEbay(userId: string, clientId: string, storeId?: stri
       `
       INSERT INTO oauth_attempts (state_hash, user_id, agency_id, client_id, store_id, expires_at)
       VALUES ($1,$2,$3,$4,$5,now() + interval '10 minutes')`,
-      [hash(state), userId, agency, clientId, storeId ?? null],
+      // Bind the requested scope to the one-use attempt. A later change in
+      // signing settings cannot add permission to an earlier consent window.
+      [hash(finance ? "finance:" + state : state), userId, agency, clientId, storeId ?? null],
     )
   })
   const url = new URL("/oauth2/authorize", auth)
@@ -80,11 +82,12 @@ export async function finishEbay(
       client_id: string
       store_id: string | null
       issued_at: string
+      requested_finance: boolean
     }>(
       `
-      DELETE FROM oauth_attempts WHERE state_hash=$1 AND user_id=$2 AND expires_at > now()
-      RETURNING agency_id,client_id,store_id,created_at::text AS issued_at`,
-      [hash(state), userId],
+      DELETE FROM oauth_attempts WHERE state_hash IN ($1,$3) AND user_id=$2 AND expires_at > now()
+      RETURNING agency_id,client_id,store_id,created_at::text AS issued_at,state_hash=$3 AS requested_finance`,
+      [hash(state), userId, hash("finance:" + state)],
     )
     return rows[0]
   })
@@ -143,7 +146,10 @@ export async function finishEbay(
     const encrypted = seal(store, {
       access: result.access_token,
       refresh,
-      finance,
+      finance:
+        finance &&
+        attempt.requested_finance &&
+        (result.scope === undefined || result.scope.split(/\s+/).includes(scopeRoot + "/sell.finances")),
       expires: Date.now() + result.expires_in * 1000,
     })
     await tx.query(

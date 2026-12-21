@@ -121,13 +121,18 @@ test("owner consent, queue isolation, finance coverage, retries and seller delet
       return Response.json({ total: 1, orders: [row] })
     }
     if (target.pathname.endsWith("/inventory_item")) {
+      assert.equal(new Headers(init?.headers).get("Accept-Language"), "en-GB")
       const offset = target.searchParams.get("offset")
-      assert.ok(offset === "0" || offset === "1")
+      assert.ok(offset === "0" || offset === "2")
       return Response.json({
-        total: inconsistent && offset === "1" ? 1 : 2,
-        inventoryItems: [
-          { sku: "P" + offset, availability: { shipToLocationAvailability: { quantity: 3 } } },
-        ],
+        total: inconsistent && offset === "2" ? 2 : 3,
+        ...(offset === "0"
+          ? { next: "https://api.sandbox.ebay.com/sell/inventory/v1/inventory_item?offset=2" }
+          : {}),
+        inventoryItems: (offset === "0" ? ["P0", "P1"] : ["P2"]).map((sku) => ({
+          sku,
+          availability: { shipToLocationAvailability: { quantity: 3 } },
+        })),
       })
     }
     assert.ok(new Headers(init?.headers).get("Signature"))
@@ -207,11 +212,11 @@ test("owner consent, queue isolation, finance coverage, retries and seller delet
   await runJob({ ...orders, client_id: "b" })
   assert.equal(calls, before)
   await runJob(listings)
-  assert.equal((await db("SELECT id FROM listings")).rows.length, 2)
+  assert.equal((await db("SELECT id FROM listings")).rows.length, 3)
   inconsistent = true
   await runJob(listings)
   assert.equal((await db("SELECT * FROM sync_history WHERE kind='listings' AND status='failed'")).rowCount, 1)
-  assert.equal((await db("SELECT id FROM listings")).rows.length, 2)
+  assert.equal((await db("SELECT id FROM listings")).rows.length, 3)
   inconsistent = false
   await db("UPDATE sync_history SET retry_at=now()-interval '1 minute' WHERE kind='listings'")
   const expired = seal(orders, { ...open(orders, encrypted), expires: 0 })
@@ -288,9 +293,40 @@ test("owner consent, queue isolation, finance coverage, retries and seller delet
   assert.equal((await db("SELECT status FROM stores")).rows[0].status, "reconnect")
   assert.equal((await dueJobs()).length, 0)
   revoked = false
+  const savedJwe = process.env.EBAY_SIGNING_KEY_JWE!
+  delete process.env.EBAY_SIGNING_KEY_JWE
+  const unsigned = new URL(await startEbay("u", "c", storeId)).searchParams
+  assert.ok(!unsigned.get("scope")?.includes("sell.finances"))
+  unsigned.set("code", "without-finance")
+  process.env.EBAY_SIGNING_KEY_JWE = savedJwe
+  await finishEbay("u", unsigned)
+  const priorConsent = (await dueJobs()).find((j) => j.kind === "finance")!
+  const noFinance = open(priorConsent, (await db("select tokens from connections")).rows[0].tokens)
+  assert.equal(noFinance.finance, false, "keys enabled during approval cannot change requested scopes")
+  await db("update connections set tokens=$1", [seal(priorConsent, { ...noFinance, expires: 0 })])
+  const beforeFinance = calls
+  delete process.env.EBAY_SIGNING_KEY_JWE
+  const due = await dueJobs()
+  assert.ok(!due.some((j) => j.kind === "finance"))
+  assert.ok(due.some((j) => j.kind === "orders") && due.some((j) => j.kind === "listings"))
+  await runJob(priorConsent)
+  assert.equal(calls, beforeFinance, "missing signing keys must not refresh access")
+  process.env.EBAY_SIGNING_KEY_JWE = savedJwe
+  await runJob(priorConsent)
+  await runJob(priorConsent)
+  assert.equal(calls, beforeFinance, "refresh cannot add missing finance scope")
+  const paused = await db(
+    "select retry_at from sync_history where kind='finance' and status='consent_required'",
+  )
+  assert.equal(paused.rowCount, 1)
+  assert.equal(paused.rows[0].retry_at, null)
+  assert.ok(!(await dueJobs(Date.now() + 7 * 86400000)).some((j) => j.kind === "finance"))
+  assert.ok((await dueJobs()).some((j) => j.kind === "orders"))
   const again = new URL(await startEbay("u", "c", storeId)).searchParams
+  assert.ok(again.get("scope")?.includes("sell.finances"))
   again.set("code", "new-grant")
   await finishEbay("u", again)
+  assert.ok((await dueJobs()).some((j) => j.kind === "finance" && j.revision !== priorConsent.revision))
   const afterConsent = calls
   await runJob(orders)
   assert.equal(calls, afterConsent, "a stale queued job must not touch the new grant")

@@ -54,7 +54,9 @@ When restoring an old backup, stop imports and keep the portal offline until sub
 
 - Initial order and finance history covers 89 days. The dashboard progress percentage tracks imported order pages. Connected means the order import completed. Inventory and finance have separate sync records. Date ranges before the initial import can have insufficient history.
 - Target intervals are five minutes for changes to orders, 45 minutes for inventory, and one hour for finance. The exact time depends on worker load and the minute sweep. Nightly reconciliation runs on the first sweep after 02:00 UTC. Finance also runs reconciliation when its pages finish. The worker overlaps successful cursors, honours Retry-After, and replays pages safely using store-scoped keys.
-- Monitor the most recent row for each store and feed. An interrupted job can resume after its 30-minute lease. Expired grants move the store to Reconnect. Permission errors and missing signing keys appear in sync history. Never log encrypted connection values, callback query strings, authorisation headers, or raw eBay payloads.
+- Inventory requests use the British English locale and advance the offset by the number of records returned. A complete snapshot is required before replacing stock.
+- Finance is optional in managed setup. The scheduler skips finance while keys are absent. After keys are added, existing owners grant the additional scope by reconnecting. A `consent_required` record pauses finance for that grant without retrying or advancing the cursor. The other feeds continue normally.
+- Monitor the most recent row for each store and feed. An interrupted job can resume after its 30-minute lease. Expired grants move the store to Reconnect. Never log encrypted connection values, callback query strings, authorisation headers, or raw eBay payloads.
 
 ```sql
 select distinct on (store_id, kind)

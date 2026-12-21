@@ -170,6 +170,19 @@ export async function request(url: URL, init: RequestInit): Promise<unknown> {
     return { total: 0 }
   }
   const payload = await res.json().catch(() => null)
+  if (
+    res.status === 400 &&
+    url.pathname === "/sell/inventory/v1/inventory_item" &&
+    Array.isArray(payload?.errors)
+  ) {
+    const code = payload.errors.find(
+      (e: unknown) =>
+        typeof e === "object" && e !== null && "errorId" in e && Number.isSafeInteger(e.errorId),
+    )?.errorId
+    // Keep diagnostics useful without forwarding seller-specific eBay response bodies.
+    if (code === 25709) throw new EbayError("eBay rejected the inventory language setting (25709).", 400)
+    if (code) throw new EbayError("eBay rejected the inventory request (error " + code + ").", 400)
+  }
   if (payload?.error === "invalid_client") throw new EbayError("Check the eBay application credentials.", 503)
   if (res.status === 401 || (res.status === 400 && payload?.error === "invalid_grant")) {
     throw new EbayError("eBay authorisation expired. Please reconnect this store.", 401)
@@ -186,6 +199,8 @@ export function read(url: URL, token: string, finance = false, signal?: AbortSig
     headers: {
       Authorization: "Bearer " + token,
       Accept: "application/json",
+      // The Inventory API rejects fetch's default wildcard Accept-Language (25709).
+      ...(url.pathname === "/sell/inventory/v1/inventory_item" ? { "Accept-Language": "en-GB" } : {}),
       ...(finance ? financeHeaders(url) : {}),
     },
   })
@@ -207,6 +222,7 @@ export async function grant(fields: Record<string, string>, signal?: AbortSignal
       access_token: z.string().min(1),
       expires_in: z.number().int().positive(),
       refresh_token: z.string().min(1).optional(),
+      scope: z.string().optional(),
     })
     .parse(data)
 }

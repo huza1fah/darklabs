@@ -18,7 +18,7 @@ import {
   Sparkles,
 } from "lucide-react"
 import { toast } from "sonner"
-import { type Order, roles, today } from "@/lib/models"
+import { type Order, type Store, roles, today } from "@/lib/models"
 import {
   api,
   useApp,
@@ -512,8 +512,71 @@ function Team() {
   )
 }
 
+function StoreFeeds({ store }: { store: Store }) {
+  const { data, staff } = useApp()
+  const feeds = staff ? data.feeds.filter((f) => f.store_id === store.id) : []
+  const finance = feeds.find((f) => f.kind === "finance")
+  const needsAccess =
+    finance?.status === "consent_required" ||
+    (finance?.status === "failed" &&
+      (finance.error === "Configure eBay signing keys and reconnect for finance access." ||
+        finance.error === "Reconnect eBay to grant finance access."))
+  const owner = ownsBusiness(data, store.client_id)
+  // Owners without staff access do not receive feed history.
+  const suggestReconnect = !finance && owner && store.status !== "importing"
+  return (
+    <>
+      {feeds.length > 0 && (
+        <div className="feed-summary">
+          {feeds.map((f) => {
+            const accessIssue = f === finance && needsAccess
+            const failed = f.status === "failed" && !accessIssue
+            return (
+              <div key={f.kind}>
+                <b>{f.kind === "reconcile" ? "Reconciliation" : f.kind}</b>
+                <span className={failed ? "error" : "muted"}>
+                  {accessIssue
+                    ? data.financeConfigured
+                      ? "Seller approval needed"
+                      : "Fee imports off"
+                    : f.status === "running"
+                      ? "Importing"
+                      : f.status === "success"
+                        ? relative(f.finished_at)
+                        : f.error || "Sync failed"}
+                </span>
+                {failed &&
+                  f.retry_at &&
+                  store.status !== "reconnect" &&
+                  (f !== finance || data.financeConfigured) && (
+                    <small>Retry {new Date(f.retry_at).toLocaleString("en-GB")}</small>
+                  )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {data.ebay &&
+        data.financeConfigured &&
+        (suggestReconnect || needsAccess) &&
+        store.status !== "pending" && (
+          <div className="flex items-start gap-2 rounded-lg bg-primary/5 p-3 text-sm">
+            <RefreshCw className="mt-0.5 size-4 shrink-0 text-primary" />
+            <p>
+              {suggestReconnect
+                ? "If you connected this store before fee imports were enabled, reconnect the original eBay seller account to grant finance access."
+                : owner
+                  ? "Reconnect eBay with the original seller account to grant finance access."
+                  : "Ask the store owner to reconnect the original eBay seller account to grant finance access."}
+            </p>
+          </div>
+        )}
+    </>
+  )
+}
+
 function Stores() {
-  const { data, client, show, route, staff } = useApp()
+  const { data, client, show, route } = useApp()
   const list = data.stores.filter((s) => !client || s.client_id === client.id)
   const canStart = data.role === "admin" || data.role === "owner"
   return (
@@ -541,6 +604,25 @@ function Stores() {
           </Button>
         </section>
       )}
+      {data.ebay && !data.financeConfigured && (
+        <section className="panel padded flex flex-wrap items-center gap-4">
+          <div className="min-w-0 flex-1 basis-52">
+            <h2>Optional fee imports</h2>
+            <p className="muted mt-1 text-sm">
+              {data.ebaySetup
+                ? "Add eBay signing keys once for all stores."
+                : "Ask your platform administrator to add eBay signing keys."}{" "}
+              Each owner then reconnects their store. Net profit stays incomplete until fees are imported.
+            </p>
+          </div>
+          {data.ebaySetup && (
+            <Button type="button" variant="outline" onClick={() => show({ kind: "ebay-setup" })}>
+              <LockKeyhole />
+              Set up fee imports
+            </Button>
+          )}
+        </section>
+      )}
       {list.map((s) => (
         <section className="panel padded flow" key={s.id}>
           <div className="flex items-center gap-3 flex-wrap">
@@ -561,27 +643,7 @@ function Stores() {
                     ? "Importing order history · " + s.progress + "%"
                     : "Awaiting eBay approval."}
           </p>
-          {!data.portalOnly && staff && data.feeds.some((f) => f.store_id === s.id) && (
-            <div className="feed-summary">
-              {data.feeds
-                .filter((f) => f.store_id === s.id)
-                .map((f) => (
-                  <div key={f.kind}>
-                    <b>{f.kind === "reconcile" ? "Reconciliation" : f.kind}</b>
-                    <span className={f.status === "failed" ? "error" : "muted"}>
-                      {f.status === "running"
-                        ? "Importing"
-                        : f.status === "success"
-                          ? relative(f.finished_at)
-                          : f.error || "Sync failed"}
-                    </span>
-                    {f.status === "failed" && f.retry_at && s.status !== "reconnect" && (
-                      <small>Retry {new Date(f.retry_at).toLocaleString("en-GB")}</small>
-                    )}
-                  </div>
-                ))}
-            </div>
-          )}
+          {!data.portalOnly && <StoreFeeds store={s} />}
           {!data.portalOnly && s.status === "importing" && (
             <progress className="w-full" max={100} value={s.progress} />
           )}
@@ -712,7 +774,9 @@ function Settings() {
             <h2>eBay integration</h2>
             <p className="muted mt-1 text-sm">
               {data.ebay
-                ? "App credentials saved. Manage seller accounts in Stores."
+                ? data.financeConfigured
+                  ? "App credentials and signing keys saved. Manage seller accounts in Stores."
+                  : "App credentials saved. Add signing keys in eBay setup to import fees."
                 : "Register the callback and add your production app keys."}
             </p>
           </div>

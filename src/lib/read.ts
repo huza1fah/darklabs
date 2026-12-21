@@ -20,6 +20,10 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
   const group = [agencyId, clientId || null]
   const filter = "agency_id=$1 and ($2::text is null or client_id=$2)"
   if (action === "workspace") {
+    const financeConfigured =
+      !isDemo() &&
+      ebayConfigured() &&
+      !!(process.env.EBAY_SIGNING_PRIVATE_KEY && process.env.EBAY_SIGNING_KEY_JWE)
     const { rows: stores } = await tx.query(
       "select id,client_id,name,status,last_synced_at,progress from stores where agency_id=$1 and client_id in (select darklabs.clients('data')) order by name,id",
       [agencyId],
@@ -82,7 +86,23 @@ export async function read(action: string, p: URLSearchParams, tx: Tx, ctx: Acce
       agencies,
       role,
       clients,
-      feeds,
+      feeds: feeds
+        .filter((f) => isDemo() || f.kind !== "finance" || financeConfigured)
+        .map((f) => {
+          if (
+            f.kind === "finance" &&
+            f.error === "Configure eBay signing keys and reconnect for finance access."
+          ) {
+            return {
+              ...f,
+              status: "consent_required",
+              error: "Reconnect eBay to grant finance access.",
+              retry_at: null,
+            }
+          }
+          return f
+        }),
+      financeConfigured,
       stores: role === "viewer" ? [] : stores,
       clientId,
       storeId,

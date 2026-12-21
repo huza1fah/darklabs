@@ -118,6 +118,7 @@ export type Workspace = {
   demo: boolean
   ebay: boolean
   ebaySetup: boolean
+  financeConfigured: boolean
   internalClients: boolean
   portalOnly: boolean
   canInvite: boolean

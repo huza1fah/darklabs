@@ -5,7 +5,7 @@ import { withAdmin, withUser } from "@/db"
 import { canManageEbay } from "@/lib/availability"
 import { check, failure, input, json, origin } from "@/lib/server"
 import { EbayError, ebayConfigured } from "@/ebay"
-import { deletionToken, loadManaged, saveManaged } from "@/ebay/managed"
+import { addManagedFinance, deletionToken, loadManaged, saveManaged } from "@/ebay/managed"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -67,7 +67,7 @@ export async function POST(r: Request) {
   try {
     const body = await input(r)
     const user = await authorised(r)
-    const action = z.enum(["reveal", "save"]).parse(body.action)
+    const action = z.enum(["reveal", "save", "finance"]).parse(body.action)
     const password = z.string().min(1).max(128).parse(body.password)
     await rateLimit(user.id)
     const verified = await (
@@ -77,6 +77,13 @@ export async function POST(r: Request) {
       .catch(() => null)
     check(verified?.status, "Check your current DarkLabs password.", 403)
     if (action === "reveal") return json({ deletionToken: deletionToken() })
+    if (action === "finance") {
+      await addManagedFinance({
+        signingPrivateKey: body.signingPrivateKey,
+        signingKeyJwe: body.signingKeyJwe,
+      })
+      return json({ ok: true })
+    }
     check(!(await loadManaged()), "eBay is already configured for this installation.", 409)
     const { clientId, clientSecret, ruName, signingPrivateKey, signingKeyJwe } = body
     await saveManaged({ clientId, clientSecret, ruName, signingPrivateKey, signingKeyJwe })
