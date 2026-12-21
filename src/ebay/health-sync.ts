@@ -76,14 +76,20 @@ const feedbackPage = z.object({
     .optional(),
 })
 
-async function negativeFeedback(seller: string, signal?: AbortSignal): Promise<Feedback[]> {
+async function negativeFeedback(seller: string, access: string, signal?: AbortSignal): Promise<Feedback[]> {
+  // eBay's immutable identity ID is not necessarily a public Feedback API ID.
+  // Resolve the current username from this grant, never a mutable store label.
+  const identity = z
+    .object({ userId: z.string().min(1), username: z.string().trim().min(1) })
+    .parse(await read(new URL("/commerce/identity/v1/user", config().apiz), access, false, signal))
+  if (identity.userId !== seller) throw new EbayError("The connected seller has changed.", 403)
   const token = await grant(
     { grant_type: "client_credentials", scope: scopeRoot + "/commerce.feedback.readonly" },
     signal,
   )
   const url = new URL("/commerce/feedback/v1/feedback", config().api)
   url.search = new URLSearchParams({
-    user_id: seller,
+    user_id: identity.username,
     feedback_type: "FEEDBACK_RECEIVED",
     filter: "commentType:NEGATIVE,period:30,role:BUYER",
     sort: "TIME",
@@ -135,7 +141,11 @@ async function attempt<T>(work: () => Promise<T>, signal?: AbortSignal): Promise
 }
 
 /** Called outside the write transaction. Credentials never enter job payloads. */
-export async function fetchHealth(store: Store, access: string | undefined, signal?: AbortSignal) {
+export async function fetchHealth(
+  store: Store,
+  auth: { access: string; analytics?: boolean },
+  signal?: AbortSignal,
+) {
   signal?.throwIfAborted()
   const { api, env } = config()
   const seller = await withStore(...scope(store), async (tx) => {
@@ -148,13 +158,13 @@ export async function fetchHealth(store: Store, access: string | undefined, sign
   })
   if (!seller) throw new EbayError("The eBay seller identity is unavailable.", 409)
   const standards = (cycle: "CURRENT" | "PROJECTED"): Promise<Result<SellerProfile>> =>
-    access
+    auth.analytics
       ? attempt(
           async () =>
             profile(
               await read(
                 new URL("/sell/analytics/v1/seller_standards_profile/PROGRAM_UK/" + cycle, api),
-                access,
+                auth.access,
                 false,
                 signal,
               ),
@@ -163,7 +173,7 @@ export async function fetchHealth(store: Store, access: string | undefined, sign
         )
       : Promise.resolve({ state: "consent" })
   const [feedback, current, projected] = await Promise.all([
-    attempt(() => negativeFeedback(seller, signal), signal),
+    attempt(() => negativeFeedback(seller, auth.access, signal), signal),
     standards("CURRENT"),
     standards("PROJECTED"),
   ])

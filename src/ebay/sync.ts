@@ -317,9 +317,8 @@ export async function runJob(job: Job, signal?: AbortSignal) {
         : undefined
     let health: Awaited<ReturnType<typeof fetchHealth>> | undefined
     if (job.kind === "health") {
-      const granted = await scoped(lease, async (_tx, encrypted) => open(job, encrypted).analytics === true)
-      const auth = granted ? await credentials(lease, signal) : undefined
-      health = await fetchHealth(job, auth?.analytics ? auth.access : undefined, signal)
+      const { access, analytics } = await credentials(lease, signal)
+      health = await fetchHealth(job, { access, analytics }, signal)
     }
     signal?.throwIfAborted()
     await scoped(lease, async (tx) => {

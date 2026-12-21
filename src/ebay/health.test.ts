@@ -161,12 +161,21 @@ test("case tracking restricts writes to assigned staff and catches stale reviews
 })
 
 test("feedback and analytics synchronize independently and keep only whitelisted data", async () => {
+  const seller = { access: "seller-only", analytics: true }
   let scenario = "initial"
   const requests: URL[] = []
   globalThis.fetch = async (input, init) => {
     const url = new URL(String(input)),
       headers = new Headers(init?.headers)
     requests.push(url)
+    if (url.pathname === "/commerce/identity/v1/user") {
+      assert.equal(url.origin, "https://apiz.sandbox.ebay.com")
+      assert.equal(headers.get("authorization"), "Bearer seller-only")
+      return Response.json({
+        userId: scenario === "mismatch" ? "other" : "seller_123",
+        username: "verified-name",
+      })
+    }
     assert.equal(url.origin, "https://api.sandbox.ebay.com")
     if (url.pathname.includes("/oauth2/token")) {
       assert.equal((init?.body as URLSearchParams).get("scope"), scopeRoot + "/commerce.feedback.readonly")
@@ -176,7 +185,7 @@ test("feedback and analytics synchronize independently and keep only whitelisted
     }
     if (url.pathname === "/commerce/feedback/v1/feedback") {
       assert.equal(headers.get("authorization"), "Bearer app-only")
-      assert.equal(url.searchParams.get("user_id"), "seller_123")
+      assert.equal(url.searchParams.get("user_id"), "verified-name")
       assert.equal(url.searchParams.get("feedback_type"), "FEEDBACK_RECEIVED")
       assert.equal(url.searchParams.get("filter"), "commentType:NEGATIVE,period:30,role:BUYER")
       const offset = Number(url.searchParams.get("offset"))
@@ -221,8 +230,8 @@ test("feedback and analytics synchronize independently and keep only whitelisted
       ],
     })
   }
-  const initial = await fetchHealth(store, undefined)
-  assert.equal(requests.length, 3)
+  const initial = await fetchHealth(store, { ...seller, analytics: false })
+  assert.equal(requests.length, 4)
   assert.equal(initial.current.state, "consent")
   assert.equal(initial.feedback.state, "ok")
   assert.doesNotMatch(JSON.stringify(initial), /PII-text|buyer-alias|app-only|hidden/)
@@ -235,7 +244,7 @@ test("feedback and analytics synchronize independently and keep only whitelisted
   await save(initial)
   assert.equal((await read("feedback")).cases.feedback, 1)
   scenario = "blocked"
-  await save(await fetchHealth(store, "seller-only"))
+  await save(await fetchHealth(store, seller))
   const page = await read("feedback")
   assert.equal(page.snapshots.find((s) => s.feed === "feedback")?.state, "permissions")
   assert.equal(page.snapshots.find((s) => s.feed === "projected")?.state, "limited")
@@ -244,18 +253,22 @@ test("feedback and analytics synchronize independently and keep only whitelisted
   assert.doesNotMatch(JSON.stringify(page), /secret-body|seller-only|buyer-alias|PII-text/)
   assert.equal((await read("feedback", "open", "other")).snapshots.length, 0)
   scenario = "duplicate"
-  const partial = await fetchHealth(store, "seller-only")
+  const partial = await fetchHealth(store, seller)
   assert.equal(partial.feedback.state, "unavailable")
   await save(partial)
   assert.equal((await read("feedback")).cases.feedback, 1)
   await write({ ...ids, operation: "record", kind: "feedback", reference: "manual123", occurred: today })
   scenario = "empty"
-  await save(await fetchHealth(store, "seller-only"))
+  await save(await fetchHealth(store, seller))
   const remaining = await read("feedback")
   assert.deepEqual(
     remaining.rows.map((x) => x.reference),
     ["manual123"],
   )
   assert.equal((await read("feedback", "closed")).rows.length, 2)
-  await assert.rejects(fetchHealth(store, undefined, AbortSignal.abort()), /abort/i)
+  scenario = "mismatch"
+  const count = requests.length
+  assert.equal((await fetchHealth(store, { ...seller, analytics: false })).feedback.state, "permissions")
+  assert.equal(requests.length, count + 1, "Unexpected identity must stop before any feedback lookup")
+  await assert.rejects(fetchHealth(store, seller, AbortSignal.abort()), /abort/i)
 })
