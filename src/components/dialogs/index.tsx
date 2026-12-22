@@ -1,9 +1,8 @@
 "use client"
-import { useState, type FormEvent, type ReactNode } from "react"
-import { Check, Copy, LoaderCircle, Lock, MailCheck, TriangleAlert, Users } from "lucide-react"
-import { toast } from "sonner"
+import { useState, type ReactNode } from "react"
+import { Check, Copy, Lock, MailCheck, TriangleAlert, Users } from "lucide-react"
 import { query } from "@/lib/client"
-import { date, dateRange, due, sentence } from "@/lib/format"
+import { date, dateRange, due, sentence, spokenDates } from "@/lib/format"
 import {
   personas,
   roles,
@@ -16,87 +15,31 @@ import {
 } from "@/lib/models"
 import { downloadFrom } from "@/lib/save"
 import { ChangePassword } from "../account/change-password"
+import { ConfirmAddress } from "../account/confirm-address"
 import { useApp, type Modal } from "../app"
 import { Avatar, Chip, ClientName, Field } from "../bits"
 import { Segments } from "../glass/liquid"
 import { OrderDetail } from "../pages/order-detail"
 import { taskStates } from "../pages/tasks"
 import { Button } from "../ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog"
 import { Input, NativeSelect, Textarea } from "../ui/input"
+import { BreakEven } from "./break-even"
+import { Campaigns, RemoveCampaign } from "./campaigns"
 import { SearchDialog } from "./command-palette"
 import { ConnectEbay } from "./connect-ebay"
 import { CostForm } from "./cost"
+import { CostImport } from "./cost-import"
 import { DateRangePicker } from "./date-range-picker"
 import { EbaySetup } from "./ebay-setup"
-import { Actions } from "./frame"
+import { Expenses } from "./expenses"
+import { Actions, Box, copy, Refusal, Save, useSubmit } from "./frame"
+import { RecordIssue } from "./issue"
+import { ListingDialog } from "./listing"
+import { ListingsDialog } from "./listings"
+import { MailSetup } from "./mail-setup"
 import { ReportEditor } from "./report-editor"
-
-function Box({
-  open,
-  title,
-  detail,
-  children,
-  className,
-}: {
-  open: boolean
-  title: ReactNode
-  detail?: ReactNode
-  children: ReactNode
-  className?: string
-}) {
-  const { show } = useApp()
-  const close = () => show(null)
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && close()}>
-      <DialogContent className={className} onDismiss={close} aria-describedby={detail ? undefined : ""}>
-        <DialogTitle>{title}</DialogTitle>
-        {detail && <DialogDescription>{detail}</DialogDescription>}
-        <div className="mt-5">{children}</div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/** The dialog's own submit button. It waits while a change is being saved. */
-function Save({
-  children,
-  destructive,
-  onClick,
-}: {
-  children: ReactNode
-  destructive?: boolean
-  onClick?: () => void
-}) {
-  const { busy } = useApp()
-  return (
-    <Button
-      type={onClick ? "button" : "submit"}
-      variant={destructive ? "destructive" : "default"}
-      disabled={busy}
-      onClick={onClick}
-    >
-      {busy && <LoaderCircle className="animate-spin" />}
-      {children}
-    </Button>
-  )
-}
-
-function useSubmit() {
-  const { mutate } = useApp()
-  return (action: string, message?: string, extra: Record<string, unknown> = {}) =>
-    (e: FormEvent<HTMLFormElement>) => {
-      e.preventDefault()
-      void mutate(action, { ...Object.fromEntries(new FormData(e.currentTarget)), ...extra }, message)
-    }
-}
-
-function copy(text: string, done: string) {
-  navigator.clipboard
-    .writeText(text)
-    .then(() => toast.success(done))
-    .catch(() => toast.error("Your browser blocked copying. Select the text instead."))
-}
+import { ReportPdf } from "./report-pdf"
+import { RuleEditor } from "./rule"
 
 export function Dialogs({ modal: m, open }: { modal: Modal; open: boolean }) {
   const { data, show, mutate } = useApp()
@@ -134,6 +77,28 @@ export function Dialogs({ modal: m, open }: { modal: Modal; open: boolean }) {
           <CostForm product={m.product} />
         </Box>
       )
+    case "cost-import":
+      return <CostImport open={open} storeId={m.storeId} />
+    case "report-pdf":
+      return <ReportPdf open={open} clientId={m.clientId} />
+    case "mail-setup":
+      return <MailSetup open={open} />
+    case "campaigns":
+      return <Campaigns open={open} names={m.names} done={m.done} />
+    case "campaign-remove":
+      return <RemoveCampaign open={open} entry={m.entry} />
+    case "issue":
+      return <RecordIssue open={open} kind={m.type} done={m.done} />
+    case "listing":
+      return <ListingDialog open={open} rows={m.rows} ai={m.ai} write={m.write} />
+    case "rule":
+      return <RuleEditor open={open} rule={m.rule} start={m.start} />
+    case "listings":
+      return <ListingsDialog open={open} rows={m.rows} done={m.done} />
+    case "expenses":
+      return <Expenses open={open} order={m.order} />
+    case "break-even":
+      return <BreakEven open={open} product={m.product} />
     case "connect":
       return (
         <Box
@@ -372,6 +337,7 @@ function Profile({ open }: { open: boolean }) {
             </dd>
           </div>
         </dl>
+        {data.mailEnabled && <ConfirmAddress />}
         {data.demo ? (
           <p className="text-sm text-ink-3">Passwords can’t be changed in the demo.</p>
         ) : (
@@ -383,14 +349,14 @@ function Profile({ open }: { open: boolean }) {
 }
 
 const exports = {
-  summary: ["Performance summary", "One row per store: sales, orders, refunds, fees and profit"],
-  orders: ["Orders and financials", "One row per order, with what’s known about each"],
-  products: ["Products", "Sales, units, stock and unit cost by SKU"],
+  summary: ["Performance summary", "One row per store: sales, refunds, fees, costs, expenses and profit"],
+  orders: ["Orders and financials", "One row per order: sales, fee, cost, expenses and profit"],
+  products: ["Products", "One row per product: units, stock, unit cost and its share of profit"],
 } as const
 function Export({ open }: { open: boolean }) {
   const { page, scope, client, show } = useApp()
   const [kind, setKind] = useState<keyof typeof exports>(
-    page === "Orders" ? "orders" : page === "Products" ? "products" : "summary",
+    page === "Orders" || page === "Profit" ? "orders" : page === "Products" ? "products" : "summary",
   )
   return (
     <Box
@@ -674,7 +640,7 @@ function ViewTask({ open, task: given }: { open: boolean; task: Task }) {
   return (
     <Box open={open} title={t.title}>
       <div className="grid gap-5">
-        {t.description && <p className="whitespace-pre-line text-ink-2">{t.description}</p>}
+        {t.description && <p className="whitespace-pre-line text-ink-2">{spokenDates(t.description)}</p>}
         <dl className="grid gap-2.5 border-y py-4">
           {facts.map(([label, value]) => (
             <div key={label} className="flex items-center justify-between gap-4">
@@ -688,13 +654,14 @@ function ViewTask({ open, task: given }: { open: boolean; task: Task }) {
             label="Status"
             value={status}
             className={"flex! *:flex-1 " + (busy ? "pointer-events-none opacity-60" : "")}
-            onChange={(next) => {
+            onChange={async (next) => {
               setStatus(next)
-              void mutate(
+              const moved = await mutate(
                 "task-status",
                 { id: t.id, clientId: t.client_id, status: next },
                 `Moved to ${taskStates[next].toLowerCase()}`,
               )
+              if (!moved) setStatus(t.status)
             }}
             options={(Object.keys(taskStates) as Task["status"][]).map((s) => ({
               value: s,
@@ -709,6 +676,7 @@ function ViewTask({ open, task: given }: { open: boolean; task: Task }) {
             {taskStates[t.status]}
           </Chip>
         )}
+        <Refusal />
       </div>
     </Box>
   )

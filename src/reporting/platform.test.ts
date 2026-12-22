@@ -643,6 +643,30 @@ test("managed eBay agencies without mail can still create and edit internal clie
   )
 })
 
+test("title-only costs require explicit confirmation and target exact unlabelled lines", async () => {
+  const item = "Example item with no SKU"
+  const scope = { ...form, storeId: "forma-uk" }
+  await withAdmin(async (tx) => {
+    await tx.query(`insert into orders(id,agency_id,client_id,store_id,order_ref,ordered_at,total,status)
+       values('title-test','darklabs','form','forma-uk','title-only-test',now(),2999,'paid')`)
+    await tx.query(
+      `insert into order_items(agency_id,client_id,store_id,order_id,title,quantity,amount)
+       values('darklabs','form','forma-uk','title-test',$1,2,2999)`,
+      [item],
+    )
+  })
+  const body = { ...scope, match: "title", title: item, cost: 375, confirmMatch: true }
+  await expectStatus(post("cost", cookies.owner, body), 403)
+  await expectStatus(post("cost", cookies.admin, { ...body, confirmMatch: false }), 400)
+  await expectStatus(post("cost", cookies.admin, { ...body, title: item.toLowerCase() }), 400)
+  await expectStatus(post("cost", cookies.admin, body))
+  const d = await workspace(cookies.admin, scope)
+  assert.equal(d.dashboard?.products.find((p) => p.title === item)?.unitCost, 375)
+  await withAdmin(async (tx) =>
+    assert.equal((await tx.query("select cost from orders where id='title-test'")).rows[0].cost, 750),
+  )
+})
+
 test("a signed-in admin can start eBay consent only for a business they explicitly own", async (t) => {
   const { admin, owner } = cookies
   const actor = (await workspace(admin)).user

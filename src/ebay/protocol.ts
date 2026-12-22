@@ -66,8 +66,18 @@ const tokenData = z.object({
   refresh: z.string().min(1),
   expires: z.number().int(),
   finance: z.boolean(),
+  analytics: z.boolean().optional(),
+  publishing: z.boolean().optional(),
 })
 export type Tokens = z.infer<typeof tokenData>
+
+export function restrictGrant(tokens: Tokens, scopes?: string) {
+  if (scopes === undefined) return
+  const granted = new Set(scopes.split(/\s+/))
+  tokens.finance &&= granted.has(scopeRoot + "/sell.finances")
+  tokens.publishing &&= granted.has(scopeRoot + "/sell.inventory")
+  tokens.analytics &&= granted.has(scopeRoot + "/sell.analytics.readonly")
+}
 
 // Authenticated data prevents copying an encrypted connection to a different store.
 export function seal(store: Store, value: Tokens) {
@@ -200,7 +210,7 @@ export function read(url: URL, token: string, finance = false, signal?: AbortSig
       Authorization: "Bearer " + token,
       Accept: "application/json",
       // The Inventory API rejects fetch's default wildcard Accept-Language (25709).
-      ...(url.pathname === "/sell/inventory/v1/inventory_item" ? { "Accept-Language": "en-GB" } : {}),
+      ...(url.pathname.startsWith("/sell/inventory/v1/inventory_item") ? { "Accept-Language": "en-GB" } : {}),
       ...(finance ? financeHeaders(url) : {}),
     },
   })

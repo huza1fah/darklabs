@@ -1,16 +1,48 @@
 "use client"
-import { useState } from "react"
+import { useState, type ComponentProps } from "react"
 import { CalendarDays, CircleCheck, Download, Lock, PackageOpen, Users } from "lucide-react"
 import type { Matter } from "@/lib/insight"
-import { cover, feedTargets, freshness, lowStockDays } from "@/lib/insight"
+import { cover, feedTargets, freshness, lowStockDays, productKey } from "@/lib/insight"
 import { date, due, gbp, num, plural, relative } from "@/lib/format"
 import { today, type Client, type Note, type Store } from "@/lib/models"
+import type { Product } from "@/reporting/types"
 import { cn } from "@/lib/utils"
 import { useApp } from "../app"
 import { Chip, Empty, Logo, More, Panel, Skeleton, Status, Tip, tone } from "../bits"
 import { Meter } from "../charts/meter"
 import { MatterRow } from "../shell/notices"
 import { Button } from "../ui/button"
+
+/**
+ * Two panels, side by side once both have room. The sidebar takes part of the window, so this goes by the space
+ * the page really has.
+ */
+export function Pair({
+  children,
+  aside = false,
+  className,
+  ...props
+}: ComponentProps<"div"> & {
+  /** The second panel is a narrow one that only adds to the first. */
+  aside?: boolean
+}) {
+  return (
+    <div className="@container/pair">
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-5",
+          aside
+            ? "items-start @min-[780px]/pair:grid-cols-[minmax(0,1fr)_minmax(270px,330px)]"
+            : "@min-[840px]/pair:grid-cols-[minmax(0,1.62fr)_minmax(0,1fr)]",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
 
 export function ExportButton() {
   const { data, show } = useApp()
@@ -130,6 +162,8 @@ export function TopProducts({ className, title = "Best sellers" }: { className?:
   const top = products.filter((p) => p.sales > 0).slice(0, 5)
   const most = top[0]?.sales || 1
   const owners = new Map(data.clients.map((c) => [c.id, c]))
+  // The same product sold with and without a SKU counts as two, so those rows say which is which.
+  const named = (p: Product) => top.filter((q) => q.title === p.title && q.clientId === p.clientId).length > 1
   return (
     <Panel
       title={title}
@@ -142,7 +176,7 @@ export function TopProducts({ className, title = "Best sellers" }: { className?:
             const owner = owners.get(p.clientId)
             const left = cover(p, days)
             return (
-              <li key={p.storeId + p.sku}>
+              <li key={productKey(p)}>
                 <button
                   type="button"
                   className="matter tone py-2!"
@@ -151,9 +185,12 @@ export function TopProducts({ className, title = "Best sellers" }: { className?:
                 >
                   {!client && <Logo client={owner} size={26} />}
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline justify-between gap-4">
+                    <span className="flex items-baseline gap-2">
                       <span className="truncate text-sm font-medium">{p.title}</span>
-                      <span className="shrink-0 text-sm font-medium tabular">{gbp(p.sales, 0)}</span>
+                      {named(p) && <span className="shrink-0 text-xs text-ink-3">{p.sku || "No SKU"}</span>}
+                      <span className="ml-auto shrink-0 pl-2 text-sm font-medium tabular">
+                        {gbp(p.sales, 0)}
+                      </span>
                     </span>
                     <span className="mt-1 flex items-center gap-3">
                       <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-well">

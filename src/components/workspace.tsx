@@ -10,7 +10,7 @@ import { address } from "@/lib/location"
 import { dateBefore, today, type Persona, type Portal, type Workspace } from "@/lib/models"
 import { asOwner, narrow } from "@/lib/narrow"
 import type { AssistantTool } from "@/reporting/types"
-import { navigation, type AppState, type Modal, type Page, type Scope } from "./app"
+import { navigation, previewOnly, type AppState, type Modal, type Page, type Scope } from "./app"
 import { demoLogin, Loading, SignIn } from "./account/sign-in"
 import { useLensBudget } from "./glass/lens"
 import { RoomProvider } from "./glass/room"
@@ -45,13 +45,15 @@ function locationNav(): Nav {
   const p = address.query()
   const wanted = p.get("page")?.toLowerCase()
   const page = (Object.keys(icons) as Page[]).find((name) => name.toLowerCase() === wanted)
+  // eBay sends people back with the store they were connecting. That names the store, it doesn't filter the figures.
+  const back = p.has("ebay")
   return {
-    page: p.has("ebay") ? "Stores" : (page ?? "Overview"),
+    page: back ? "Stores" : (page ?? "Overview"),
     attention: p.get("attention") === "true",
     scope: {
       agencyId: p.get("agencyId") || "",
       clientId: p.get("clientId") || "",
-      storeId: p.get("storeId") || "",
+      storeId: (!back && p.get("storeId")) || "",
       start: p.get("start") || dateBefore(30),
       end: p.get("end") || today(),
     },
@@ -83,6 +85,11 @@ function App() {
   const [preview, setPreview] = useState(false)
   const [setup, setSetup] = useState<"open" | "closed">()
   const [ebayProblem, setEbayProblem] = useState("")
+  const [refusal, setRefusal] = useState("")
+  const inDialog = useRef(false)
+  useEffect(() => {
+    inDialog.current = !!modal?.open
+  }, [modal])
   const started = useRef(false)
   const recovery = useRef(false)
   const generation = useRef(0)
@@ -92,6 +99,7 @@ function App() {
   useLensBudget()
 
   const show = useCallback((value: Modal | null) => {
+    setRefusal("")
     setModal((current) =>
       value ? { value, open: true, key: (current?.key ?? 0) + 1 } : current && { ...current, open: false },
     )
@@ -183,13 +191,15 @@ function App() {
     if (!started.current) {
       started.current = true
       const p = address.query()
-      const token = address.hash().get("reset")
-      if (token) {
-        // The one-use token leaves the address bar before anything else happens.
+      const hash = address.hash()
+      const reset = hash.get("reset")
+      // Emailed invitations carry their token after the #, which keeps it out of server logs.
+      const invite = hash.get("invite") ?? p.get("invite")
+      if (reset || invite !== null) {
+        // A one-use token leaves the address bar before anything else happens.
         address.replace("/?signedout=1")
-        setSignin({ reset: token, recovery: true })
-      } else if (p.has("invite")) setSignin({ token: p.get("invite") || "invalid" })
-      else {
+        setSignin(reset ? { reset, recovery: true } : { token: invite || "invalid" })
+      } else {
         if (!p.has("signedout")) signedIn().catch(() => {})
         const first = locationNav()
         setNav(first)
@@ -207,6 +217,7 @@ function App() {
     const p = address.query()
     if (!opened || !p.has("ebay")) return
     p.delete("ebay")
+    p.delete("storeId")
     p.set("page", "Stores")
     address.replace("/?" + p)
   }, [opened])
@@ -326,11 +337,12 @@ function App() {
   }
   const mutate: AppState["mutate"] = async (action, body, message) => {
     if (preview) {
-      toast.info("This is a preview. Clients make changes from their own login.")
+      toast.info(previewOnly)
       return
     }
     if (busy) return
     setBusy(true)
+    setRefusal("")
     try {
       const result = await api("/api/platform/" + action, {
         agencyId: scope.agencyId,
@@ -343,7 +355,9 @@ function App() {
       await reload()
       return result
     } catch (e) {
-      toast.error((e as Error).message)
+      const { message } = e as Error
+      if (inDialog.current) setRefusal(message)
+      else toast.error(message)
     } finally {
       setBusy(false)
     }
@@ -398,6 +412,7 @@ function App() {
     switchRole,
     logout,
     mutate,
+    refusal,
     busy,
     reload,
     ebayProblem,
@@ -427,6 +442,8 @@ function App() {
               finish: () => {
                 setSetup("closed")
                 setEbayProblem("")
+                // eBay returns people to the connection page. Setup ends at the dashboard, wherever it began.
+                if (page !== "Overview") route("Overview")
               },
             }
           : undefined

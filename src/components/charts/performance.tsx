@@ -1,18 +1,17 @@
 "use client"
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { animate, useReducedMotion } from "motion/react"
-import { ChartSpline, Table2 } from "lucide-react"
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { Dashboard } from "@/reporting/types"
 import { updated } from "@/lib/insight"
 import { today, type Client } from "@/lib/models"
 import { series, type Measure, type Point } from "@/lib/narrow"
 import { date, dateRange, gbp, num, plural, shortGbp } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { Delta, Figure, Tip, tone, useSize } from "../bits"
+import { Delta, Figure, tone } from "../bits"
 import { Segments, useLiquid } from "../glass/liquid"
-import { Button } from "../ui/button"
-import { Coverage } from "./coverage"
-import { area, band, blend, line, resample, scale, type Frame, type Values } from "./path"
+import { TableButton, useGrain } from "./controls"
+import { Coverage, CoverageRoom } from "./coverage"
+import { area, band, line } from "./path"
+import { ChartStage, useMorph, useStage, type Shape } from "./stage"
 
 export const measures: Record<
   Measure,
@@ -31,38 +30,6 @@ export const measures: Record<
 }
 
 type Party = Pick<Client, "id" | "name" | "avatar_color">
-type Shape = Record<string, Values>
-
-/** Moves every line and band to its new values together. Nothing re-renders while it runs. */
-function useMorph(target: Shape, paint: (shape: Shape) => void) {
-  const shown = useRef<Shape>(null)
-  const still = useReducedMotion()
-  useLayoutEffect(() => {
-    const before = shown.current
-    if (!before || still) {
-      shown.current = target
-      paint(target)
-      return
-    }
-    const from: Shape = {}
-    for (const [key, values] of Object.entries(target))
-      from[key] = resample(before[key] ?? values.map((v) => (v === null ? null : 0)), values.length)
-    const run = animate(0, 1, {
-      duration: 0.62,
-      ease: [0.22, 0.9, 0.24, 1],
-      onUpdate(t) {
-        const next: Shape = {}
-        for (const key in target) next[key] = blend(from[key], target[key], t)
-        shown.current = next
-        paint(next)
-      },
-    })
-    return () => run.stop()
-    // `paint` reads the current size through a ref, so only new values start a movement.
-  }, [target, still])
-  return shown
-}
-
 function Plot({
   points,
   measure,
@@ -87,28 +54,17 @@ function Plot({
   height: number
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "")
-  const [box, { width }] = useSize<HTMLDivElement>()
-  const [hover, setHover] = useState<number | null>(null)
   const { format, axis, label } = measures[measure]
-  const svg = useRef<SVGSVGElement>(null)
-  const { ticks, bottom, top } = useMemo(
-    () => scale(points.flatMap((p) => (compare ? [p.value, p.previous] : [p.value]))),
+  const values = useMemo(
+    () => points.flatMap((p) => (compare ? [p.value, p.previous] : [p.value])),
     [points, compare],
   )
-  const roomy = width > 520
-  const pad = { left: roomy ? 48 : 40, right: 6, top: 10, bottom: 26 }
-  const inner = { w: Math.max(1, width - pad.left - pad.right), h: height - pad.top - pad.bottom }
-  const frame: Frame = {
-    x: (i) => pad.left + (points.length === 1 ? inner.w / 2 : (i * inner.w) / (points.length - 1)),
-    y: (v) => pad.top + (1 - v) * inner.h,
-    base: pad.top + (1 - (0 - bottom) / (top - bottom)) * inner.h,
-  }
+  const stage = useStage({ points, values, height })
+  const { svg, width, frame, share, level, pad } = stage
   const current = useRef({ frame, ongoing })
   current.current = { frame, ongoing }
 
-  // Values are held as a share of the axis, so a change of scale moves with the line.
   const target = useMemo(() => {
-    const share = (v: number | null) => (v === null ? null : (v - bottom) / (top - bottom))
     const shape: Shape = {
       main: points.map((p) => share(p.value)),
       before: points.map((p) => share(p.previous)),
@@ -120,7 +76,8 @@ function Plot({
       shape["edge-" + (i + 1)] = running.map(share)
     })
     return shape
-  }, [points, parties, bottom, top])
+    // The scale follows from the values.
+  }, [points, parties, values])
 
   const paint = useCallback(
     (shape: Shape) => {
@@ -138,145 +95,83 @@ function Plot({
         if (low && high) set("band-" + i, band(low, high, frame))
       })
     },
-    [parties],
+    [parties, svg],
   )
   const shown = useMorph(target, paint)
   useLayoutEffect(() => {
     if (shown.current && width) paint(shown.current)
   }, [width, height, paint, shown])
-  useEffect(() => setHover(null), [points])
 
-  const count = Math.min(points.length, Math.max(2, Math.floor(inner.w / 96)))
-  const marks = [
-    ...new Set(
-      Array.from({ length: count }, (_, i) => Math.round((i * (points.length - 1)) / (count - 1 || 1))),
-    ),
-  ]
-  const at = hover === null ? undefined : points[hover]
-  const x = hover === null ? 0 : frame.x(hover)
-  const level = (v: number) => frame.y((v - bottom) / (top - bottom))
-  const flip = x > pad.left + inner.w * 0.58
-  const move = (step: number) =>
-    setHover((h) => Math.min(points.length - 1, Math.max(0, (h ?? (step > 0 ? -1 : points.length)) + step)))
-  const first = points[0],
-    last = points.at(-1)
+  const at = stage.at === null ? undefined : points[stage.at]
+  const x = stage.at === null ? 0 : frame.x(stage.at)
   return (
-    <div
-      ref={box}
-      className="plot"
-      style={{ height }}
-      role="group"
-      tabIndex={0}
-      aria-roledescription="chart"
-      aria-label={`${label} from ${first ? date(first.date) : ""} to ${last ? date(last.end) : ""}. Use the arrow keys to read each point.`}
-      onKeyDown={(e) => {
-        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-          e.preventDefault()
-          move(e.key === "ArrowRight" ? 1 : -1)
-        } else if (e.key === "Escape") setHover(null)
-      }}
-      onBlur={() => setHover(null)}
-      onPointerMove={(e) => {
-        const box = e.currentTarget.getBoundingClientRect()
-        const share = (e.clientX - box.left - pad.left) / inner.w
-        setHover(Math.min(points.length - 1, Math.max(0, Math.round(share * (points.length - 1)))))
-      }}
-      onPointerLeave={() => setHover(null)}
+    <ChartStage
+      stage={stage}
+      label={label}
+      axis={axis}
+      said={at && `${dateRange(at.date, at.end)}: ${at.value === null ? "incomplete" : format(at.value)}`}
+      tip={
+        at && (
+          <>
+            <p className="text-xs text-ink-2">
+              {dateRange(at.date, at.end)}
+              {ongoing && stage.at === points.length - 1 && unfinished}
+            </p>
+            <p className="figure mt-0.5 text-xl">
+              {at.value !== null ? format(at.value) : measure === "profit" ? "Incomplete" : "Not known"}
+            </p>
+            {split
+              ? [...parties].reverse().map((party) => (
+                  <p key={party.id} className="mt-1 flex items-center gap-2 text-xs">
+                    <i className="tone size-2 rounded-[3px] bg-(--tone)" style={tone(party.avatar_color)} />
+                    <span className="text-ink-2">{party.name}</span>
+                    <b className="ml-auto pl-3 font-medium tabular">{format(at.parts[party.id] ?? 0)}</b>
+                  </p>
+                ))
+              : compare && (
+                  <p className="mt-0.5 text-xs text-ink-2">
+                    {at.previous === null ? "Incomplete" : format(at.previous)} previously
+                  </p>
+                )}
+          </>
+        )
+      }
     >
-      <svg ref={svg} width={width} height={height} aria-hidden>
-        <defs>
-          <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor="var(--series)" stopOpacity="0.26" />
-            <stop offset="1" stopColor="var(--series)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        {ticks.map((tick) => (
-          <g key={tick}>
-            <line
-              x1={pad.left}
-              x2={width - pad.right}
-              y1={level(tick)}
-              y2={level(tick)}
-              className={tick === 0 ? "axis-zero" : "axis-line"}
+      <defs>
+        <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="var(--series)" stopOpacity="0.26" />
+          <stop offset="1" stopColor="var(--series)" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <g className="unveil">
+        <g className="bands" data-on={split}>
+          {parties.map((party, i) => (
+            <path
+              key={party.id}
+              data-path={"band-" + i}
+              className="tone"
+              data-dim={!!highlight && highlight !== party.id}
+              style={{ ...tone(party.avatar_color), transitionDelay: i * 45 + "ms" }}
             />
-            <text x={pad.left - (roomy ? 10 : 8)} y={level(tick) + 4} textAnchor="end" className="axis-text">
-              {axis(tick)}
-            </text>
-          </g>
-        ))}
-        {marks.map((i, j) => (
-          <text
-            key={points[i].date}
-            x={frame.x(i)}
-            y={height - 6}
-            textAnchor={
-              points.length === 1 ? "middle" : j === 0 ? "start" : j === marks.length - 1 ? "end" : "middle"
-            }
-            className="axis-text"
-          >
-            {date(points[i].date)}
-          </text>
-        ))}
-        <g className="unveil">
-          <g className="bands" data-on={split}>
-            {parties.map((party, i) => (
-              <path
-                key={party.id}
-                data-path={"band-" + i}
-                className="tone"
-                data-dim={!!highlight && highlight !== party.id}
-                style={{ ...tone(party.avatar_color), transitionDelay: i * 45 + "ms" }}
-              />
-            ))}
-          </g>
-          <g className="total" data-on={!split}>
-            <path data-path="area" fill={`url(#${id})`} />
-            <path data-path="before" className="line-before" data-on={compare} />
-            <path data-path="main" className="line-main" />
-            <path data-path="tail" className="line-tail" />
-          </g>
+          ))}
         </g>
-        {at && (
-          <g>
-            <line x1={x} x2={x} y1={pad.top} y2={height - pad.bottom} className="crosshair" />
-            {!split && compare && at.previous !== null && (
-              <circle cx={x} cy={level(at.previous)} r="4" className="dot-before" />
-            )}
-            {!split && at.value !== null && <circle cx={x} cy={level(at.value)} r="5" className="dot-main" />}
-          </g>
-        )}
-      </svg>
+        <g className="total" data-on={!split}>
+          <path data-path="area" fill={`url(#${id})`} />
+          <path data-path="before" className="line-before" data-on={compare} />
+          <path data-path="main" className="line-main" />
+          <path data-path="tail" className="line-tail" />
+        </g>
+      </g>
       {at && (
-        <div
-          className="plot-tip glass glass-solid"
-          style={{ transform: `translate(${x}px, 0) translateX(${flip ? "calc(-100% - 14px)" : "14px"})` }}
-        >
-          <p className="text-xs text-ink-2">
-            {dateRange(at.date, at.end)}
-            {ongoing && hover === points.length - 1 && unfinished}
-          </p>
-          <p className="figure mt-0.5 text-xl">
-            {at.value !== null ? format(at.value) : measure === "profit" ? "Incomplete" : "Not known"}
-          </p>
-          {split
-            ? [...parties].reverse().map((party) => (
-                <p key={party.id} className="mt-1 flex items-center gap-2 text-xs">
-                  <i className="tone size-2 rounded-[3px] bg-(--tone)" style={tone(party.avatar_color)} />
-                  <span className="text-ink-2">{party.name}</span>
-                  <b className="ml-auto pl-3 font-medium tabular">{format(at.parts[party.id] ?? 0)}</b>
-                </p>
-              ))
-            : compare && (
-                <p className="mt-0.5 text-xs text-ink-2">
-                  {at.previous === null ? "Incomplete" : format(at.previous)} previously
-                </p>
-              )}
-        </div>
+        <g>
+          <line x1={x} x2={x} y1={pad.top} y2={height - pad.bottom} className="crosshair" />
+          {!split && compare && at.previous !== null && (
+            <circle cx={x} cy={level(at.previous)} r="4" className="dot-before" />
+          )}
+          {!split && at.value !== null && <circle cx={x} cy={level(at.value)} r="5" className="dot-main" />}
+        </g>
       )}
-      <span className="sr-only" aria-live="polite">
-        {at && `${dateRange(at.date, at.end)}: ${at.value === null ? "incomplete" : format(at.value)}`}
-      </span>
-    </div>
+    </ChartStage>
   )
 }
 
@@ -303,13 +198,10 @@ export function Performance({
   const [measure, setMeasure] = useState<Measure>(keys[0])
   const [wanted, setWanted] = useState<"total" | "clients">("total")
   const [compare, setCompare] = useState(true)
-  const [grain, setGrain] = useState<number>()
   const [table, setTable] = useState(false)
   const [highlight, setHighlight] = useState<string | null>(null)
   const { track, bead } = useLiquid(measure)
-  // A shop that sells every few days reads better by the week.
-  const quiet = days > 27 && d.daily.filter((day) => !day.orders).length > d.daily.length / 4
-  const size = grain ?? (days > 92 || quiet ? 7 : 1)
+  const { size, picker } = useGrain(d.daily, days)
   const parties = useMemo(() => {
     const sales = new Map(d.perClient.map((c) => [c.id, c.sales]))
     return clients.filter((c) => sales.get(c.id)).slice(0, 8)
@@ -355,7 +247,7 @@ export function Performance({
                     className={value === null ? "text-xl" : undefined}
                   />
                 </span>
-                {!(key === "profit" && value === null) && <Delta value={d.change[key]} />}
+                {key === "profit" && value === null ? <CoverageRoom /> : <Delta value={d.change[key]} />}
               </button>
               {key === "profit" && <Coverage d={d} />}
             </div>
@@ -412,28 +304,8 @@ export function Performance({
               ]}
             />
           )}
-          {days > 27 && (
-            <Segments
-              size="sm"
-              label="Group by"
-              value={String(size)}
-              onChange={(v) => setGrain(Number(v))}
-              options={[
-                { value: "1", label: "Day" },
-                { value: "7", label: "Week" },
-              ]}
-            />
-          )}
-          <Tip text={table ? "Show the chart" : "Show as a table"}>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={table ? "Show the chart" : "Show as a table"}
-              onClick={() => setTable(!table)}
-            >
-              {table ? <ChartSpline /> : <Table2 />}
-            </Button>
-          </Tip>
+          {picker}
+          <TableButton on={table} onChange={setTable} />
         </div>
       </div>
       <div

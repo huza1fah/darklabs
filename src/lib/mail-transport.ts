@@ -1,4 +1,7 @@
 import nodemailer from "nodemailer"
+import { savedSender, type Sender } from "./sender-storage"
+import { providers } from "./mail-providers"
+export { canSetSender } from "./sender-storage"
 
 export function smtpOptions(value: string) {
   const url = new URL(value)
@@ -30,6 +33,22 @@ export function smtpOptions(value: string) {
     disableUrlAccess: true,
   }
 }
+export function mailFrom() {
+  if (process.env.SMTP_URL || process.env.SMTP_FROM) return process.env.SMTP_FROM || ""
+  return savedSender()?.from || ""
+}
+export function mailReady() {
+  if (process.env.SMTP_URL || process.env.SMTP_FROM) return !!(process.env.SMTP_URL && process.env.SMTP_FROM)
+  return !!savedSender()
+}
+export function senderTransport(sender: Sender) {
+  const options = smtpOptions("smtp://" + providers[sender.provider][1] + ":587")
+  return nodemailer.createTransport({ ...options, auth: { user: sender.username, pass: sender.secret } })
+}
 export function mailTransport() {
+  if (!process.env.SMTP_URL && !process.env.SMTP_FROM) {
+    const sender = savedSender()
+    if (sender) return senderTransport(sender)
+  }
   return nodemailer.createTransport(smtpOptions(process.env.SMTP_URL || ""))
 }

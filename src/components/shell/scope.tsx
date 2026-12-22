@@ -65,7 +65,8 @@ export function ClientPicker() {
 export function StorePicker({ header = false }: { header?: boolean }) {
   const { data, client, page, route, scope } = useApp()
   const stores = data.stores.filter((s) => s.client_id === client?.id)
-  if (stores.length < 2 || !dated(page, data)) return null
+  if (stores.length < 2 || !(dated(page, data) || page === "Account health" || page === "Automations"))
+    return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

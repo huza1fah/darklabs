@@ -1,5 +1,8 @@
 import type { Tx } from "../db"
+import type { SellerProfile } from "../ebay/health-sync"
 import { dateKey, shiftDate } from "./period"
+import { seedAdvertising } from "./advertising-finance"
+import { sampleContent, sampleDrafts } from "./sample-listings"
 import { sampleOrders, shops, type SampleOrder, type SampleShop } from "./sample-orders"
 
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" })
@@ -20,9 +23,11 @@ export async function saveSampleOrders(
          cost int,status text,ordered timestamptz,reconciled timestamptz,attention bool)
      ), incoming as (
        insert into orders (agency_id,client_id,store_id,id,order_ref,ordered_at,status,
-                           total,refund,fee,cost,reconciled_at,needs_attention)
-       select $1,$2,$3,id,ref,ordered,status,total,refund,fee,cost,reconciled,attention from batch
-       returning id
+                           total,refund,fee,cost,reconciled_at,needs_attention,ship_by)
+       select $1,$2,$3,id,ref,ordered,status,total,refund,fee,cost,reconciled,attention,
+              case when status='awaiting_dispatch'
+                then date_trunc('day',ordered at time zone 'UTC') at time zone 'UTC' + interval '1 day -1 second' end
+       from batch returning id
      ), lines as (
        insert into order_items (agency_id,client_id,store_id,order_id,sku,title,quantity,amount)
        select $1,$2,$3,id,sku,title,quantity,total from batch join incoming using(id)
@@ -35,6 +40,98 @@ export async function saveSampleOrders(
        from batch where refund > 0 and fee is not null`,
     [...scope, JSON.stringify(rows)],
   )
+}
+
+type Level = SellerProfile["level"]
+type Rating = { level: Level; metrics: SellerProfile["metrics"] }
+const rating = (level: Level, orders: number, defects: number, late: number, tracked: number): Rating => ({
+  level,
+  metrics: [
+    { name: "Transaction defect rate", value: `${defects} / ${orders}`, level: "TOP_RATED" },
+    {
+      name: "Late shipment rate",
+      value: `${late} / ${orders}`,
+      level: late / orders > 0.03 ? "ABOVE_STANDARD" : "TOP_RATED",
+    },
+    {
+      name: "Tracking uploaded on time and validated",
+      value: `${tracked} / ${orders}`,
+      level: tracked / orders < 0.95 ? "ABOVE_STANDARD" : "TOP_RATED",
+    },
+    { name: "Cases closed without seller resolution", value: `0 / ${orders}`, level: "TOP_RATED" },
+  ],
+})
+const ratings = {
+  rising: [rating("ABOVE_STANDARD", 1162, 5, 27, 1094), rating("TOP_RATED", 1186, 4, 25, 1131)],
+  falling: [rating("TOP_RATED", 1019, 3, 28, 978), rating("ABOVE_STANDARD", 1043, 4, 36, 1001)],
+} satisfies Record<string, [now: Rating, next: Rating]>
+
+/** Stands in for eBay's seller ratings, which a real store's owner allows separately. */
+export async function saveSampleRating(
+  tx: Tx,
+  scope: readonly [string, string, string],
+  course: keyof typeof ratings,
+) {
+  const [now, next] = ratings[course]
+  await tx.query("update stores set can_analyse=true where id=$1", [scope[2]])
+  await tx.query(
+    `insert into health_snapshots (agency_id,client_id,store_id,feed,state,synced_at,profile)
+     values ($1,$2,$3,'feedback','ok',now(),null), ($1,$2,$3,'current','ok',now(),$4::jsonb),
+            ($1,$2,$3,'projected','ok',now(),$5::jsonb)
+     on conflict (store_id,feed) do update set state='ok',checked_at=now(),synced_at=now(),profile=excluded.profile`,
+    [...scope, JSON.stringify(now), JSON.stringify(next)],
+  )
+}
+
+/** Cases as a team would keep them. References only, as in the real tables. */
+async function seedHealth(tx: Tx) {
+  await saveSampleRating(tx, ["darklabs", "form", "forma-uk"], "rising")
+  await saveSampleRating(tx, ["darklabs", "north", "north-uk"], "falling")
+  await tx.query(
+    `insert into health_events
+       (agency_id,client_id,store_id,kind,reference,source,occurred_at,due_at,resolved_at)
+     select 'darklabs',client,store,kind,reference,source,
+            day - ago * interval '1 day' + interval '9 hours',
+            day + due * interval '1 day' + interval '23:59:59',
+            day - reviewed * interval '1 day' + interval '15 hours'
+     from (select date_trunc('day',now() at time zone 'UTC') at time zone 'UTC' as day) clock,
+          (values ('form','forma-uk','feedback','2261840917025','ebay',5,null::int,null::int),
+                  ('form','forma-uk','return','5313092846','staff',3,2,null),
+                  ('form','forma-uk','return','5312871155','staff',19,-12,14),
+                  ('north','north-uk','dispute','5000182264','staff',4,1,null),
+                  ('north','north-uk','feedback','2261733384019','ebay',12,null,10))
+          as cases (client,store,kind,reference,source,ago,due,reviewed)`,
+  )
+}
+
+/** Listing edits part-way through review, each written for the listing as it stands. */
+async function seedDrafts(tx: Tx, owner: string) {
+  const { snapshot } = await import("../lib/listing-review")
+  const { rows } = await tx.query<Parameters<typeof snapshot>[0] & { id: string }>(
+    "select id,sku,title,description,condition,aspects from listings where sku=any($1::text[])",
+    [sampleDrafts.map((d) => d.sku)],
+  )
+  for (const { sku, status, title, description, feedback = null } of sampleDrafts) {
+    const listing = rows.find((r) => r.sku === sku)!
+    const decided = status === "approved" || status === "rejected"
+    await tx.query(
+      `insert into listing_drafts (id,agency_id,client_id,store_id,source_hash,title,description,status,
+                                   version,feedback,reviewed_by,reviewed_at)
+       select id,agency_id,client_id,store_id,$2,$3,$4,$5,$6,$7,$8,
+              case when $8::text is not null then now() - interval '26 hours' end
+       from listings where id=$1`,
+      [
+        listing.id,
+        snapshot(listing),
+        title,
+        description,
+        status,
+        { draft: 1, pending: 2, approved: 3, rejected: 3 }[status],
+        feedback,
+        decided ? owner : null,
+      ],
+    )
+  }
 }
 
 async function seedStore(tx: Tx, shop: SampleShop, index: number, now: Date) {
@@ -65,10 +162,20 @@ async function seedStore(tx: Tx, shop: SampleShop, index: number, now: Date) {
       [...scope, lastSync],
     )
   for (const [sku, title, price, unitCost, stock] of items) {
+    const { description, condition, aspects } = sampleContent[sku] ?? {}
     await tx.query(
-      `insert into listings (agency_id,client_id,store_id,sku,title,price,stock)
-       values ($1,$2,$3,$4,$5,$6,$7)`,
-      [...scope, sku, title, price, stock],
+      `insert into listings (agency_id,client_id,store_id,sku,title,price,stock,description,condition,aspects)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`,
+      [
+        ...scope,
+        sku,
+        title,
+        price,
+        stock,
+        description ?? null,
+        condition ?? null,
+        aspects ? JSON.stringify(aspects) : null,
+      ],
     )
     await tx.query(`insert into costs (agency_id,client_id,store_id,sku,unit_cost) values ($1,$2,$3,$4,$5)`, [
       ...scope,
@@ -119,7 +226,10 @@ export async function seedData(tx: Tx, users: Record<string, string>) {
      values ('darklabs','DarkLabs','#6455e9'), ('harbour','Harbour Commerce','#136e85')`,
   )
   for (const [index, shop] of shops.entries()) await seedStore(tx, shop, index, now)
+  await seedAdvertising(tx)
+  await seedHealth(tx)
   const { admin, operator, owner, viewer, other } = users
+  await seedDrafts(tx, owner)
   await tx.query(
     `insert into memberships (agency_id,client_id,user_id,role) values
        ('darklabs',null,$1,'admin'), ('darklabs','form',$2,'operator'),
@@ -148,4 +258,6 @@ export async function seedData(tx: Tx, users: Record<string, string>) {
        ('darklabs','orbit','Your eBay connection needs attention. Reconnect to resume automatic imports.',$1,false)`,
     [admin, operator],
   )
+  // The embedded database never gathers statistics by itself, and without them it joins these tables the slow way.
+  await tx.query("analyze")
 }

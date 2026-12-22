@@ -59,7 +59,7 @@ export const shops: SampleShop[] = [
     items: [
       ["OS-DS-14", "Aluminium laptop stand", 4499, 2295, 51],
       ["OS-CH-65", "65W dual USB-C charger", 3295, 1510, 75],
-      ["OS-KB-67", "Compact mechanical keyboard", 7995, 4360, 8],
+      ["OS-KB-67", "Compact mechanical keyboard", 7995, 4360, 4],
       ["OS-HB-08", "8-in-1 USB-C travel hub", 4999, 2650, 12],
       ["OS-MS-01", "Wireless silent mouse", 2995, 1330, 33],
       ["OS-PD-80", "Felt desk mat in charcoal", 2299, 1080, 92],

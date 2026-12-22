@@ -31,11 +31,15 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Reac
 import {
   ArrowDown,
   ArrowUp,
+  Calculator,
   CalendarDays,
   CornerDownLeft,
   Download,
+  FileDown,
   FilePlus2,
+  FileSpreadsheet,
   FileText,
+  Flag,
   ListPlus,
   ListTodo,
   Plus,
@@ -43,6 +47,7 @@ import {
   SearchX,
   SunMoon,
   UserPlus,
+  Workflow,
   X,
   type LucideIcon,
 } from "lucide-react"
@@ -102,6 +107,15 @@ function useCommands(): [string, CommandItem[]][] {
           show({ kind: "dates" }),
         ),
         ...action(admin && data.canInvite, "Invite someone", UserPlus, () => show({ kind: "invite" })),
+        ...action(staff && hasStores, "Import costs", FileSpreadsheet, () => show({ kind: "cost-import" })),
+        ...action(hasStores, "Find a break-even price", Calculator, () => show({ kind: "break-even" })),
+        ...action(admin && !!clients.size, "Report PDFs and delivery", FileDown, () =>
+          show({ kind: "report-pdf" }),
+        ),
+        ...action(admin && hasStores, "New rule", Workflow, () => show({ kind: "rule", start: "stock" })),
+        ...action(staff && hasStores, "Record a return, dispute or bad feedback", Flag, () =>
+          show({ kind: "issue", type: "return", done: () => route("Account health") }),
+        ),
         ...action(true, "Switch between light and dark", SunMoon, () => {
           show(null)
           flip()

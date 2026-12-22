@@ -1,6 +1,6 @@
 import { isDemo, withAdmin, withStore } from "../db"
 import { catalogues, sampleOrders, type SampleOrder } from "../reporting/sample-orders"
-import { saveSampleOrders } from "../reporting/seed"
+import { saveSampleOrders, saveSampleRating } from "../reporting/seed"
 import { EbayError, owner } from "./index"
 
 const day = 86_400_000
@@ -9,12 +9,17 @@ type Scope = readonly [agencyId: string, clientId: string, storeId: string]
 /**
  * The demo has no eBay application. This stands in for the seller's approval and the import that follows, so
  * onboarding can be walked through with sample orders. It keeps the rules of a real connection: only the
- * owner of a confirmed business can approve, a new store never replaces another one, and progress counts
- * orders that have been saved.
+ * owner of a confirmed business can approve, a new store never replaces another one, reading the seller level
+ * is a choice made each time, and progress counts orders that have been saved.
  */
 export async function connectSample(
   userId: string,
-  { agencyId, clientId, storeId }: { agencyId: string; clientId: string; storeId?: string },
+  {
+    agencyId,
+    clientId,
+    storeId,
+    analytics = false,
+  }: { agencyId: string; clientId: string; storeId?: string; analytics?: boolean },
   pause = 620,
 ) {
   if (!isDemo()) throw new EbayError("Unknown action.", 404)
@@ -47,7 +52,10 @@ export async function connectSample(
          left join costs c on c.store_id=l.store_id and c.sku=l.sku where l.store_id=$1 order by l.sku`,
         [storeId],
       )
-      await tx.query("update stores set status='importing',progress=0 where id=$1", [storeId])
+      await tx.query("update stores set status='importing',progress=0,can_analyse=$2 where id=$1", [
+        storeId,
+        analytics,
+      ])
       const since = store.last_synced_at ? new Date(store.last_synced_at).getTime() : now.getTime() - 89 * day
       const missed = history(
         client.everywhere,
@@ -88,7 +96,7 @@ export async function connectSample(
     }
   })
   // The import carries on after the reply, as it would in the worker. The dashboard polls for its progress.
-  return { storeId: scope[2], imported: importHistory(scope, orders, now, pause) }
+  return { storeId: scope[2], imported: importHistory(scope, orders, now, pause, analytics) }
 }
 
 /** The last 89 days, which is as far back as a first import from eBay goes. */
@@ -98,7 +106,13 @@ function history(index: number, now: Date, items: (typeof catalogues)[number]) {
   return sampleOrders(shop, index, now).rows.filter((o) => Date.parse(o.ordered) > now.getTime() - 89 * day)
 }
 
-async function importHistory(scope: Scope, orders: SampleOrder[], now: Date, pause: number) {
+async function importHistory(
+  scope: Scope,
+  orders: SampleOrder[],
+  now: Date,
+  pause: number,
+  analytics: boolean,
+) {
   const [agencyId, clientId, storeId] = scope
   const pages = 11
   const size = Math.max(1, Math.ceil(orders.length / pages))
@@ -133,6 +147,13 @@ async function importHistory(scope: Scope, orders: SampleOrder[], now: Date, pau
        select $1,$2,$3,kind,'success',now() from unnest(array['listings','finance','reconcile']) kind`,
       [...scope],
     )
+    if (analytics) await saveSampleRating(tx, scope, "rising")
+    else
+      await tx.query(
+        `update health_snapshots set state='consent',checked_at=now(),synced_at=null,profile=null
+         where store_id=$1 and feed<>'feedback'`,
+        [storeId],
+      )
     await tx.query("update stores set status='connected',progress=100,last_synced_at=now() where id=$1", [
       storeId,
     ])

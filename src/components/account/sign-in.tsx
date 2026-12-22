@@ -6,6 +6,7 @@ import { brandVariables } from "@/lib/color"
 import { api, query } from "@/lib/client"
 import { address } from "@/lib/location"
 import { personas, roles, type Persona, type Portal, type Role } from "@/lib/models"
+import type { Page } from "../app"
 import { Avatar, Field, Mark, Problem } from "../bits"
 import { Glass } from "../glass/lens"
 import { useRoom, useScene } from "../glass/room"
@@ -57,6 +58,21 @@ export function Loading() {
   )
 }
 
+/** Pages worth returning to after signing in. A link in an email can point at any of them. */
+const lasting: Page[] = [
+  "Stores",
+  "Settings",
+  "Team",
+  "Profit",
+  "Products",
+  "Action centre",
+  "Reports",
+  "Advertising",
+  "Listings",
+  "Account health",
+  "Automations",
+]
+
 const what: Record<Role, string> = {
   admin: "You’ll have full access to the agency and every client.",
   operator: "You’ll manage this client’s stores, tasks and reports.",
@@ -97,7 +113,8 @@ export function SignIn({
   }, [colour])
   useEffect(() => {
     if (token)
-      api("/api/platform/invitation?" + query({ token }))
+      // Sent in the body, so the token never appears in an address.
+      api("/api/platform/invitation", { token })
         .then(setInvite)
         .catch((e) => setError(e.message))
   }, [token])
@@ -137,7 +154,7 @@ export function SignIn({
           "/?" +
             query({
               agencyId: brand?.id,
-              page: page === "Stores" || page === "Settings" ? page : undefined,
+              page: lasting.find((p) => p === page),
               ebay,
             }),
         )

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { area, blend, line, resample, scale } from "@/components/charts/path"
+import { area, bars, blend, line, resample, scale } from "@/components/charts/path"
 import type { Daily } from "@/reporting/types"
 import { series } from "./narrow"
 
@@ -91,4 +91,28 @@ test("lines break at unknown values and keep an unfinished step apart", () => {
   assert.deepEqual(resample([0, 10], 3), [0, 5, 10])
   assert.deepEqual(resample([0, null, 10], 5), [0, null, null, null, 10])
   assert.deepEqual(blend([0, null], [10, 4], 0.5), [5, 4])
+})
+
+test("a small count gets whole steps, never a tick at one and a half orders", () => {
+  assert.deepEqual(scale([0, 1]).ticks, [0, 1])
+  assert.deepEqual(scale([10]).ticks, [0, 5, 10])
+  for (const high of [1, 3, 7, 10, 99, 1234, 98765]) {
+    const { ticks, top } = scale([0, high])
+    const step = ticks[1] - ticks[0]
+    assert.ok(
+      Number.isInteger(step) && ticks.every((t, i) => t === i * step),
+      `even whole steps up to ${high}`,
+    )
+    assert.ok(top >= high && ticks.length <= 6)
+  }
+})
+
+test("bars leave unknown days out and tell gains from losses", () => {
+  const frame = { x: (i: number) => 10 + i * 20, y: (v: number) => 50 - v, base: 50 }
+  const { up, down } = bars([10, null, -20, 0], frame, 8)
+  assert.equal(up.match(/M/g)?.length, 1)
+  assert.match(up, /^M6,50V44Q6,40 /)
+  assert.equal(down.match(/M/g)?.length, 1)
+  assert.match(down, /^M46,50V66Q46,70 /)
+  assert.deepEqual(bars([null, 0], frame, 8), { up: "", down: "" })
 })

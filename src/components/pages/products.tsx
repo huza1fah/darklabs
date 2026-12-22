@@ -1,24 +1,24 @@
 "use client"
 import { useState } from "react"
-import { CircleAlert, PackageOpen, Pencil, SearchX } from "lucide-react"
+import { CircleAlert, FileSpreadsheet, PackageOpen, SearchX } from "lucide-react"
 import type { Product } from "@/reporting/types"
-import { cover, lowStockDays, margin } from "@/lib/insight"
+import { cover, lowStockDays, margin, productKey } from "@/lib/insight"
 import { gbp, num, plural } from "@/lib/format"
+import { rate } from "@/lib/profit"
 import { cn } from "@/lib/utils"
 import { useApp } from "../app"
 import { Empty, Logo, Panel, tone } from "../bits"
-import { CostForm } from "../dialogs/cost"
+import { CostButton } from "../dialogs/cost"
 import { Segments } from "../glass/liquid"
 import { PageHead } from "../shell/page-head"
 import { Button } from "../ui/button"
-import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover"
 import { ExportButton } from "./parts"
 import { SearchField, useSort } from "./table"
 
 type View = "all" | "low" | "cost"
 
 export function Products() {
-  const { data, staff, client, days, partial } = useApp()
+  const { data, staff, client, days, partial, show } = useApp()
   const [q, search] = useState("")
   const [view, setView] = useState<View>("all")
   const products = data.dashboard!.products
@@ -26,7 +26,7 @@ export function Products() {
     const left = cover(p, days)
     return left !== null && left < lowStockDays
   }
-  const uncosted = (p: Product) => p.unitCost === null && !!p.sku
+  const uncosted = (p: Product) => p.unitCost === null
   const rows = products.filter(
     (p) =>
       (view === "all" || (view === "low" ? low(p) : uncosted(p))) &&
@@ -72,6 +72,11 @@ export function Products() {
         }
       >
         <ExportButton />
+        {staff && (
+          <Button variant={missing ? "default" : "outline"} onClick={() => show({ kind: "cost-import" })}>
+            <FileSpreadsheet /> Import costs
+          </Button>
+        )}
       </PageHead>
       <section
         className={cn("sheet overflow-hidden transition-opacity", partial && "opacity-70")}
@@ -115,7 +120,7 @@ export function Products() {
                   const urgent = left !== null && left < lowStockDays
                   const kept = margin(p)
                   return (
-                    <tr key={p.storeId + p.sku + p.title} className="tone" style={tone(owner?.avatar_color)}>
+                    <tr key={productKey(p)} className="tone" style={tone(owner?.avatar_color)}>
                       <td>
                         <span className="flex items-center gap-3">
                           {!client && (
@@ -126,9 +131,9 @@ export function Products() {
                           <span className="min-w-0">
                             <span className="line-clamp-2 font-medium">{p.title}</span>
                             <span className="block text-xs text-ink-3">{p.sku || "No SKU"}</span>
-                            {staff && p.sku && (
+                            {staff && (
                               <span className="narrow-only mt-1 [&_button[data-variant=ghost]]:-ml-3">
-                                <Cost product={p} named />
+                                <CostButton product={p} named />
                               </span>
                             )}
                           </span>
@@ -171,8 +176,8 @@ export function Products() {
                         )}
                       </td>
                       <td className="num extra [&_button[data-variant=ghost]]:-mr-3">
-                        {staff && p.sku ? (
-                          <Cost product={p} />
+                        {staff ? (
+                          <CostButton product={p} />
                         ) : p.unitCost === null ? (
                           <span className="text-ink-3">Not set</span>
                         ) : (
@@ -180,7 +185,9 @@ export function Products() {
                         )}
                       </td>
                       <td className="num extra">
-                        {kept === null ? <span className="text-ink-3">–</span> : Math.round(kept * 100) + "%"}
+                        <span className={kept === null ? "text-ink-3" : kept < 0 ? "text-bad" : ""}>
+                          {rate(kept)}
+                        </span>
                       </td>
                     </tr>
                   )
@@ -201,36 +208,10 @@ export function Products() {
           </Empty>
         )}
       </section>
-      <p className="mt-3 px-2 text-sm text-ink-2">
-        Margin is sales less product costs. eBay fees are charged per order, so they count towards net profit
-        instead.
+      <p className="mt-3 max-w-[86ch] px-2 text-sm text-ink-2">
+        Margin is what’s left of a product’s share of sales after refunds, eBay fees, its own cost and any
+        expenses on record. It stays blank until every one of its orders is reconciled.
       </p>
     </>
-  )
-}
-
-/** The price paid for one unit. It names itself where no column heading does. */
-function Cost({ product: p, named = false }: { product: Product; named?: boolean }) {
-  const [open, setOpen] = useState(false)
-  const known = p.unitCost === null ? undefined : gbp(p.unitCost)
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant={known ? "ghost" : "outline"}
-          size="xs"
-          className={cn("tabular", known && "text-ink")}
-          aria-label={known ? `Cost ${known}, change it for ${p.title}` : `Add cost of ${p.title}`}
-        >
-          {named && known && <span className="font-normal text-ink-2">Cost</span>}
-          {known ?? "Add cost"}
-          {known && <Pencil className="text-ink-3" />}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align={named ? "start" : "end"} className="w-76" aria-label={`Cost of ${p.title}`}>
-        <h2 className="mb-3 font-semibold">{p.title}</h2>
-        <CostForm product={p} done={() => setOpen(false)} />
-      </PopoverContent>
-    </Popover>
   )
 }

@@ -3,7 +3,9 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useApp } from "../app"
 import { tone } from "../bits"
 import { sharedScene, soloScene, useRoom, useScene } from "../glass/room"
+import { useArrival } from "./arrival"
 import { Dock } from "./dock"
+import { useNear } from "./near"
 import { Sidebar } from "./sidebar"
 import { Toolbar } from "./toolbar"
 
@@ -33,6 +35,7 @@ export function OperatorShell({ children, loading }: { children: ReactNode; load
   const { page, client } = useApp()
   const room = useRoom()
   const [rail, setRail] = useState(false)
+  const near = useNear(client?.id)
   useStaffScene()
   useEffect(() => {
     try {
@@ -42,6 +45,8 @@ export function OperatorShell({ children, loading }: { children: ReactNode; load
     }
   }, [])
   useEffect(() => room.busy(loading), [room, loading])
+  const here = page + (client?.id ?? "")
+  const main = useArrival(here)
   function toggle() {
     setRail(!rail)
     try {
@@ -62,7 +67,9 @@ export function OperatorShell({ children, loading }: { children: ReactNode; load
           id="main"
           className={client ? "page page-client tone" : "page"}
           style={client && tone(client.avatar_color)}
-          key={page + (client?.id ?? "")}
+          key={here}
+          ref={main}
+          data-near={near}
           tabIndex={-1}
           aria-busy={loading}
         >

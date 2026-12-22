@@ -1,12 +1,12 @@
 "use client"
-import { useEffect, useLayoutEffect, useRef, type FormEvent, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { animate, AnimatePresence, motion, useMotionValue, useReducedMotion } from "motion/react"
 import { ArrowUpRight, Check, LoaderCircle, ShieldCheck, X } from "lucide-react"
 import { gbp, plural } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useApp } from "../app"
 import { Field, tone } from "../bits"
-import { EbayProblem, useConnect } from "../dialogs/connect-ebay"
+import { EbayProblem, extrasOf, OptionalAccess, useConnect } from "../dialogs/connect-ebay"
 import { Glass } from "../glass/lens"
 import { useLiquid } from "../glass/liquid"
 import { Vessel } from "../glass/vessel"
@@ -124,11 +124,23 @@ function Business() {
   )
 }
 
-const can = ["See your seller profile", "Read orders, refunds and fees", "Read listings and stock levels"]
-const cannot = ["See your eBay password", "Create or change listings", "Buy, refund or message buyers"]
 function Ebay({ later }: { later: () => void }) {
   const { data, client } = useApp()
   const { begin, pending, error, unavailable } = useConnect()
+  const [extras, setExtras] = useState(extrasOf())
+  // The lists answer to the choices below them, so they are true of what eBay is about to ask.
+  const can = [
+    "See your seller profile",
+    "Read orders, refunds and fees",
+    "Read listings and stock levels",
+    extras.analytics && "Read your seller level",
+    extras.publishing && "Publish listing edits you approve",
+  ]
+  const cannot = [
+    "See your eBay password",
+    extras.publishing ? "Change a listing without your approval" : "Create or change listings",
+    "Buy, refund or message buyers",
+  ]
   return (
     <div>
       <h1 className="text-3xl font-semibold tracking-[-0.028em]">Connect your eBay store</h1>
@@ -145,16 +157,24 @@ function Ebay({ later }: { later: () => void }) {
           <div key={title}>
             <h2 className="mb-2 text-base font-semibold">{title}</h2>
             <ul className="grid gap-1.5">
-              {items.map((item) => (
-                <li key={item} className="flex gap-2.5 text-ink-2">
-                  <Icon size={17} strokeWidth={2.1} className={cn("mt-0.5", look)} />
-                  {item}
-                </li>
-              ))}
+              {items.map(
+                (item) =>
+                  item && (
+                    <li key={item} className="flex animate-in gap-2.5 text-ink-2 duration-300 fade-in-0">
+                      <Icon size={17} strokeWidth={2.1} className={cn("mt-0.5 shrink-0", look)} />
+                      {item}
+                    </li>
+                  ),
+              )}
             </ul>
           </div>
         ))}
       </div>
+      {!unavailable && (
+        <div className="mb-6 border-t pt-5">
+          <OptionalAccess value={extras} onChange={setExtras} />
+        </div>
+      )}
       {unavailable ? (
         <p className="flex items-start gap-2.5 rounded-[16px] bg-well-2 p-4 text-ink-2">
           <ShieldCheck size={18} className="mt-0.5" />
@@ -167,7 +187,7 @@ function Ebay({ later }: { later: () => void }) {
       )}
       <div className="mt-6 flex flex-wrap gap-2.5">
         {!unavailable && (
-          <Button size="lg" disabled={pending} onClick={() => begin({ clientId: client!.id })}>
+          <Button size="lg" disabled={pending} onClick={() => begin({ ...extras, clientId: client!.id })}>
             {pending ? <LoaderCircle className="animate-spin" /> : <ArrowUpRight />}
             Continue to eBay
           </Button>
@@ -250,7 +270,7 @@ function Importing({ progress, stuck, skip }: { progress: number; stuck: boolean
           <Button
             size="lg"
             disabled={pending}
-            onClick={() => begin({ clientId: client!.id, storeId: store?.id })}
+            onClick={() => begin({ ...extrasOf(store), clientId: client!.id, storeId: store?.id })}
           >
             {pending ? <LoaderCircle className="animate-spin" /> : <ArrowUpRight />}
             Reconnect eBay

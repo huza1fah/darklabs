@@ -6,6 +6,13 @@ import { known } from "@/lib/narrow"
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover"
 import { Meter } from "./meter"
 
+/** Keeps a line free inside a figure's card for the note that lies over it. A label can run to two lines. */
+export const CoverageRoom = () => (
+  <span aria-hidden className="text-xs">
+    &nbsp;
+  </span>
+)
+
 /** How much of the profit figure rests on real fees and costs, and what is missing. */
 export function Coverage({ d }: { d: Dashboard }) {
   const { totals } = d
@@ -15,6 +22,8 @@ export function Coverage({ d }: { d: Dashboard }) {
     ["eBay fees recorded", totals.withFees, share.fees],
     ["Product costs recorded", totals.costed, share.costs],
     ["Orders reconciled", totals.reconciled, share.reconciled],
+    // The total doesn't wait for these, so a short bar here is information and not a warning.
+    ["Shipping, packaging and ads", totals.expensesRecorded, share.expenses],
   ] as const
   return (
     <Popover>
@@ -42,19 +51,20 @@ export function Coverage({ d }: { d: Dashboard }) {
           {complete ? "Net profit is complete" : "Net profit is incomplete"}
         </h2>
         <p className="mt-1 text-sm text-ink-2">
-          Sales less refunds, eBay fees and product costs. Overheads and tax are not included.
+          Sales less refunds, eBay fees, product costs and any shipping, packaging and advertising on record.
+          Overheads and tax are not included.
           {!complete &&
             " A missing fee or cost is never counted as zero, so the total waits until each one is known."}
         </p>
         <dl className="mt-4 grid gap-3">
-          {rows.map(([label, count, part]) => (
+          {rows.map(([label, count, part], i) => (
             <div key={label} className="grid grid-cols-[1fr_auto] gap-y-1.5 text-sm">
               <dt>{label}</dt>
               <dd className="text-ink-2 tabular">
                 {num(count)} of {num(totals.orders)}
               </dd>
               <dd className="col-span-2">
-                <Meter value={part} tone={part >= 1 ? "good" : "warn"} label={label} />
+                <Meter value={part} tone={part >= 1 ? "good" : i < 3 ? "warn" : "brand"} label={label} />
               </dd>
             </div>
           ))}

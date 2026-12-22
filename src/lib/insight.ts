@@ -1,6 +1,8 @@
 import type { Dashboard, Product, Totals } from "@/reporting/types"
 import type { Client, Report, Store, Task, Workspace } from "./models"
+import type { Signal } from "./action-task"
 import { date, dateRange, due, gbp, num, percent, plural, relative } from "./format"
+import { kept } from "./profit"
 
 /** Plain-language findings. Every sentence is computed from the figures on the page. */
 export function headline(
@@ -73,6 +75,10 @@ export function updated(stores: { name: string; lastSyncedAt: string | null }[],
     : `${line}, except ${behind.length} stores that have stopped`
 }
 
+/** What staff have recorded for shipping, packaging and advertising. Orders without a record are not in it. */
+export const recorded = (t: Pick<Totals, "shipping" | "packaging" | "advertising">) =>
+  t.shipping + t.packaging + t.advertising
+
 /**
  * Where sales went, as far as it is known. While some stores wait for a fee or a cost, complete stores keep
  * their own figures and the rest counts as unknown. Nothing missing is treated as zero.
@@ -82,13 +88,18 @@ export function spending(totals: Totals, stores: Totals[] = []) {
     totals[key] ?? stores.reduce((n, s) => n + (s[key] ?? 0), 0)
   const profit = sum("profit"),
     costs = sum("costs"),
-    fees = sum("fees")
+    fees = sum("fees"),
+    expenses = recorded(totals)
   return {
     profit,
     costs,
     fees,
+    expenses,
     refunds: totals.refunds,
-    unknown: totals.profit === null ? Math.max(0, totals.sales - totals.refunds - profit - costs - fees) : 0,
+    unknown:
+      totals.profit === null
+        ? Math.max(0, totals.sales - totals.refunds - profit - costs - fees - expenses)
+        : 0,
     complete: stores.filter((s) => s.profit !== null).length,
   }
 }
@@ -99,11 +110,12 @@ export function cover(p: Product, days: number) {
   return p.stock / (p.units / days)
 }
 
-/** Share of the price kept after the unit cost. Marketplace fees are not known per product. */
-export function margin(p: Product) {
-  if (p.unitCost === null || !p.units || !p.sales) return null
-  return 1 - (p.unitCost * p.units) / p.sales
-}
+/** What a product kept from its share of sales, in percent. Its orders' fees and refunds are already out. */
+export const margin = (p: Product) => kept(p.profit, p.allocatedSales)
+
+/** eBay leaves the SKU empty on some lines. Those products are told apart by their title. */
+export const productKey = (p: Pick<Product, "storeId" | "sku" | "title">) =>
+  p.storeId + "/" + (p.sku || p.title)
 
 export const lowStockDays = 7
 
@@ -119,7 +131,13 @@ export type Matter = {
   | { kind: "orders" }
   | { kind: "stock"; product: Product }
   | { kind: "report"; report: Report }
+  | { kind: "signal"; signal: Signal }
+  | { kind: "edits" }
 )
+
+/** The open task somebody already has for an alert. */
+export const taskFor = (signal: Signal, tasks: Task[]) =>
+  tasks.find((t) => t.action_key === signal.key && t.client_id === signal.clientId && t.status !== "done")
 
 /** Everything waiting on a person, most urgent first. */
 export function matters(data: Workspace, { today, days }: { today: string; days: number }): Matter[] {
@@ -169,6 +187,35 @@ export function matters(data: Workspace, { today, days }: { today: string; days:
       detail: due(task.due_date, today),
     })
   }
+  // An edit waits on the client first. Once they approve it, it waits on the agency.
+  for (const { client_id: clientId, pending, approved } of data.edits) {
+    const count = staff ? approved : pending
+    if (!count) continue
+    result.push({
+      id: "edits-" + clientId,
+      kind: "edits",
+      tone: staff ? "info" : "warning",
+      clientId,
+      title: staff
+        ? `${plural(count, "approved edit")} to put on eBay`
+        : `${plural(count, "listing edit")} to approve`,
+      detail: staff
+        ? "The client has said yes to the new text."
+        : "Nothing changes on eBay before you decide.",
+    })
+  }
+  // Losses, a drop in sales and heavy refunds. Stock and costs have rows and counts of their own.
+  for (const signal of staff ? data.actions : [])
+    if (["loss", "sales", "refunds"].includes(signal.rule) && !taskFor(signal, data.tasks))
+      result.push({
+        id: "signal-" + signal.key,
+        kind: "signal",
+        tone: "warning",
+        signal,
+        clientId: signal.clientId,
+        title: signal.title,
+        detail: signal.store,
+      })
   const low = (data.dashboard?.products ?? [])
     .map((product) => ({ product, left: cover(product, days) }))
     .filter((p): p is { product: Product; left: number } => p.left !== null && p.left < lowStockDays)
@@ -176,7 +223,7 @@ export function matters(data: Workspace, { today, days }: { today: string; days:
     .slice(0, 3)
   for (const { product, left } of low)
     result.push({
-      id: "stock-" + product.storeId + product.sku,
+      id: "stock-" + productKey(product),
       kind: "stock",
       tone: "warning",
       product,

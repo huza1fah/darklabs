@@ -1,5 +1,5 @@
 "use client"
-import { MailOpen, Plus, UserRoundX, X } from "lucide-react"
+import { Mail, MailOpen, Plus, UserRoundX, X } from "lucide-react"
 import { date, plural } from "@/lib/format"
 import { roles, type Member, type Role } from "@/lib/models"
 import { cn } from "@/lib/utils"
@@ -26,7 +26,7 @@ const layouts: [most: number, grid: string, list: string][] = [
 
 /** Who can see what, at a glance: people down the side, clients across the top. */
 export function Team() {
-  const { data, show } = useApp()
+  const { data, show, busy, mutate } = useApp()
   const people = [...new Map(data.people.map((m) => [m.user_id, m])).values()]
     .map((person) => ({ person, access: data.people.filter((m) => m.user_id === person.user_id) }))
     .sort((a, b) => rank(a.access) - rank(b.access) || a.person.name.localeCompare(b.person.name))
@@ -69,7 +69,8 @@ export function Team() {
                 const admin = access.find((m) => m.role === "admin")
                 return (
                   <tr key={person.user_id}>
-                    <td>
+                    {/* A long address is shortened here rather than pushing the clients off the edge. */}
+                    <td className="max-w-64">
                       <Person person={person} />
                     </td>
                     {admin ? (
@@ -120,7 +121,17 @@ export function Team() {
         note={
           data.canInvite
             ? "Links are private, work once and expire after seven days."
-            : "Set up email delivery to send new invitations."
+            : data.mailSetup
+              ? "Set up an email sender to invite people."
+              : "New invitations need an email sender, which whoever runs the server can set up."
+        }
+        actions={
+          !data.canInvite &&
+          data.mailSetup && (
+            <Button variant="outline" size="sm" onClick={() => show({ kind: "mail-setup" })}>
+              <Mail /> Set up email
+            </Button>
+          )
         }
       >
         {data.invitations.length ? (
@@ -138,9 +149,25 @@ export function Team() {
                   </span>
                 </span>
                 <span className="text-sm text-ink-3">Expires {date(i.expires_at)}</span>
-                <Button variant="outline" size="sm" onClick={() => show({ kind: "revoke", invite: i })}>
-                  Revoke
-                </Button>
+                <span className="flex gap-1.5">
+                  {data.mailEnabled && (
+                    <Tip text="Sends a new link. The one they have stops working.">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() =>
+                          void mutate("invite", { email: i.email, role: i.role, clientId: i.client_id })
+                        }
+                      >
+                        Resend
+                      </Button>
+                    </Tip>
+                  )}
+                  <Button variant="outline" size="sm" onClick={() => show({ kind: "revoke", invite: i })}>
+                    Revoke
+                  </Button>
+                </span>
               </li>
             ))}
           </ul>
@@ -165,7 +192,9 @@ function Person({ person }: { person: Member }) {
           {person.name}
           {person.user_id === data.user.id && <Chip className="h-5! px-2!">You</Chip>}
         </span>
-        <span className="block truncate text-xs text-ink-3">{person.email}</span>
+        <span className="block truncate text-xs text-ink-3" title={person.email}>
+          {person.email}
+        </span>
       </span>
     </span>
   )

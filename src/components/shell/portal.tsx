@@ -1,7 +1,7 @@
 "use client"
 import { useEffect, useMemo, type ReactNode } from "react"
 import { ChevronDown, Eye, X } from "lucide-react"
-import { navigation, useApp, type Page } from "../app"
+import { navigation, sectionOf, sections, useApp, type Page } from "../app"
 import { Logo, Mark, tone } from "../bits"
 import { Glass } from "../glass/lens"
 import { useLiquid } from "../glass/liquid"
@@ -9,8 +9,10 @@ import { soloScene, useRoom, useScene } from "../glass/room"
 import { Button } from "../ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu"
 import { AccountMenu } from "./account-menu"
+import { useArrival } from "./arrival"
 import { Dock } from "./dock"
 import { pageName } from "./icons"
+import { useNear } from "./near"
 import { Notices } from "./notices"
 import { ClientPicker, StorePicker } from "./scope"
 import { ThemeButton } from "./theme-button"
@@ -31,20 +33,26 @@ export function PortalShell({
 }) {
   const { data, page, client, route, preview } = useApp()
   const room = useRoom()
+  const near = useNear(client?.id)
   const pages = navigation(data)
-  const main = pages.length > 6 ? pages.slice(0, 5) : pages
+  const top = sections(data)
+  const main = top.length > 6 ? top.slice(0, 5) : top
   const rest = pages.filter((p) => !main.includes(p))
-  const { track, bead } = useLiquid(main.includes(page) ? page : rest.includes(page) ? "more" : null)
+  const here = sectionOf(page)
+  const beyond = !main.includes(here)
+  const { track, bead } = useLiquid(beyond ? "more" : here)
   const colour = client?.avatar_color ?? data.agency.brand_color
   const beams = useMemo(() => soloScene(client?.id ?? "agency", colour), [client?.id, colour])
   useScene(beams, data.agency.brand_color)
   useEffect(() => room.busy(loading), [room, loading])
+  const shown = bare ? "setup" : page + (client?.id ?? "")
+  const content = useArrival(shown)
   const link = (p: Page) => (
     <button
       key={p}
       type="button"
       data-bead={p}
-      aria-current={page === p ? "page" : undefined}
+      aria-current={here === p ? "page" : undefined}
       onClick={() => route(p)}
     >
       {pageName(p, false)}
@@ -68,12 +76,8 @@ export function PortalShell({
             {rest.length > 0 && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    data-bead="more"
-                    aria-current={rest.includes(page) ? "page" : undefined}
-                  >
-                    {rest.includes(page) ? pageName(page, false) : "More"}
+                  <button type="button" data-bead="more" aria-current={beyond ? "page" : undefined}>
+                    {beyond ? pageName(here, false) : "More"}
                     <ChevronDown size={14} className="text-ink-3" />
                   </button>
                 </DropdownMenuTrigger>
@@ -99,7 +103,9 @@ export function PortalShell({
         id="main"
         className="page portal-page page-client tone"
         style={tone(colour)}
-        key={bare ? "setup" : page + (client?.id ?? "")}
+        key={shown}
+        ref={content}
+        data-near={near}
         tabIndex={-1}
         aria-busy={loading}
       >

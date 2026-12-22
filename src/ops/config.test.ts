@@ -110,7 +110,10 @@ test("in-app eBay setup requires the protected mount, distinct key and designate
     DARKLABS_EBAY_KEY: randomBytes(32).toString("base64"),
   }
   assert.deepEqual(configErrors(env), [])
+  assert.deepEqual(configErrors({ ...env, DARKLABS_MAIL_KEY: randomBytes(32).toString("base64") }), [])
   for (const patch of [
+    { DARKLABS_MAIL_KEY: env.DARKLABS_EBAY_KEY },
+    { DARKLABS_MAIL_KEY: "invalid" },
     { DARKLABS_EBAY_DIR: "/tmp" },
     { DARKLABS_EBAY_KEY: "" },
     { DARKLABS_EBAY_ADMIN_ID: "" },

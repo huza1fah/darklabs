@@ -384,7 +384,12 @@ export function EbaySetup() {
         </Field>
         <div className="grid gap-3 rounded-[16px] border p-3">
           <label className="flex cursor-pointer items-center gap-2 font-medium">
-            <input type="checkbox" checked={finance} onChange={(e) => setFinance(e.target.checked)} />
+            <input
+              type="checkbox"
+              className="size-4.5 shrink-0"
+              checked={finance}
+              onChange={(e) => setFinance(e.target.checked)}
+            />
             Import eBay fees (optional)
           </label>
           <p className="text-xs leading-5 text-ink-2">

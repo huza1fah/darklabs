@@ -13,3 +13,5 @@ secrets/
 *.dump
 *.pem
 *.key
+credentials.v1*
+sender.v1*

@@ -80,6 +80,12 @@ const channel = {
   g: "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0",
   b: "0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0",
 }
+/**
+ * Saturation 1.35, and eight times the opacity. Without a graphics card, Chrome thins the blur out near two edges of a
+ * pane on a sharp screen, and the page would show through there. The opacity is raised rather than fixed, because a
+ * pane that is mostly off screen can have nothing behind it to blur, and that would turn black.
+ */
+const finish = "1.275 -0.25 -0.025 0 0  -0.075 1.1 -0.025 0 0  -0.075 -0.25 1.325 0 0  0 0 0 8 0"
 
 function LensFilter({ id, shape, bezel, depth, frost, soft }: { id: string; shape: Shape } & Required<Lens>) {
   const { width, height } = shape
@@ -88,11 +94,12 @@ function LensFilter({ id, shape, bezel, depth, frost, soft }: { id: string; shap
     <svg aria-hidden width="0" height="0" className="lens-filter">
       <filter
         id={id}
+        // The frost follows the element at once. Only the rim waits for a new map when the size changes.
         x="0"
         y="0"
-        width={width}
-        height={height}
-        filterUnits="userSpaceOnUse"
+        width="1"
+        height="1"
+        filterUnits="objectBoundingBox"
         primitiveUnits="userSpaceOnUse"
         colorInterpolationFilters="sRGB"
       >
@@ -129,7 +136,7 @@ function LensFilter({ id, shape, bezel, depth, frost, soft }: { id: string; shap
           <feMergeNode in="frost" />
           <feMergeNode in="rim" />
         </feMerge>
-        <feColorMatrix in="glass" type="saturate" values="1.35" />
+        <feColorMatrix in="glass" values={finish} />
       </filter>
     </svg>
   )
@@ -151,38 +158,56 @@ function subscribe(update: () => void) {
   return () => listeners.delete(update)
 }
 
-/** Watches the first long scroll. If most frames take twice as long as they should, drop the refraction. */
+/** Times frames while something moves. If they take far longer than they should, the refraction goes. */
+function stopwatch() {
+  let last = 0,
+    frame = 0,
+    until = 0,
+    done = false
+  const times: number[] = []
+  const measure = (now: number) => {
+    if (last) times.push(now - last)
+    last = now
+    const middle = [...times].sort((a, b) => a - b)[times.length >> 1]
+    // Six frames give away a device that crawls. One that only stutters gets a longer look.
+    const slow = times.length >= 45 ? middle > 30 : times.length >= 6 && middle > 60
+    if (slow) {
+      capable = false
+      listeners.forEach((l) => l())
+    }
+    done = slow || times.length >= 45
+    frame = !done && performance.now() < until ? requestAnimationFrame(measure) : 0
+    if (!frame) last = 0
+  }
+  return {
+    watch(ms: number) {
+      if (done) return
+      until = Math.max(until, performance.now() + ms)
+      frame ||= requestAnimationFrame(measure)
+    },
+    stop: () => cancelAnimationFrame(frame),
+  }
+}
+
+/** Scrolling moves the page behind small panes, and a dialog moves a large pane itself. Each is timed on its own. */
 export function useLensBudget() {
   useEffect(() => {
     if (!supported()) return
-    let last = 0,
-      frame = 0,
-      idle = 0
-    const times: number[] = []
-    const measure = (now: number) => {
-      if (last) times.push(now - last)
-      last = now
-      if (times.length >= 45) {
-        const sorted = [...times].sort((a, b) => a - b)
-        if (sorted[22] > 30) {
-          capable = false
-          listeners.forEach((l) => l())
-        }
-        return stop()
-      }
-      frame = performance.now() < idle ? requestAnimationFrame(measure) : 0
-      if (!frame) last = 0
-    }
-    const scroll = () => {
-      idle = performance.now() + 140
-      if (!frame) frame = requestAnimationFrame(measure)
-    }
-    const stop = () => {
-      cancelAnimationFrame(frame)
-      window.removeEventListener("scroll", scroll)
+    const page = stopwatch(),
+      dialog = stopwatch()
+    const scroll = () => page.watch(140)
+    const animate = ({ animationName }: AnimationEvent) => {
+      if (/^(dialog|sheet)-(in|out)$/.test(animationName))
+        dialog.watch(animationName.endsWith("in") ? 440 : 180)
     }
     window.addEventListener("scroll", scroll, { passive: true })
-    return stop
+    document.addEventListener("animationstart", animate)
+    return () => {
+      window.removeEventListener("scroll", scroll)
+      document.removeEventListener("animationstart", animate)
+      page.stop()
+      dialog.stop()
+    }
   }, [])
 }
 
@@ -204,7 +229,7 @@ export function useLens({ bezel = 14, depth = 34, frost = 10, soft = 2.4 }: Lens
       )
     }
     measure()
-    // The map is rebuilt once a resize settles. Until then the filter keeps its previous shape.
+    // The map is rebuilt once a resize settles. Until then the rim keeps its previous shape.
     const observer = new ResizeObserver(() => {
       clearTimeout(timer)
       timer = window.setTimeout(measure, 90)

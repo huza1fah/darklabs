@@ -12,6 +12,8 @@ import { Prose } from "../prose"
 import { Button } from "../ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog"
 import { Input, NativeSelect, Textarea } from "../ui/input"
+import { Refusal } from "./frame"
+import { Unsaved } from "./unsaved"
 
 /** Write on the left, read what the client will read on the right. */
 export function ReportEditor({
@@ -180,35 +182,26 @@ export function ReportEditor({
             </div>
           </div>
           {leaving ? (
-            // The key makes this a new element, so the safe choice takes the focus and scrolls into view.
-            <div
-              key="leaving"
-              role="alert"
-              className="flex animate-in flex-wrap items-center justify-end gap-2 duration-200 fade-in-0 md:col-span-2"
-            >
-              <p className="mr-auto font-medium max-sm:w-full">This draft isn’t saved.</p>
-              <Button
-                type="button"
-                variant="outline"
-                className="max-sm:flex-1"
-                autoFocus
-                onClick={() => setLeaving(false)}
-              >
-                Keep writing
-              </Button>
-              <Button type="button" variant="destructive" className="max-sm:flex-1" onClick={close}>
-                Discard draft
-              </Button>
+            <div className="md:col-span-2">
+              <Unsaved
+                what="This draft isn’t saved."
+                leave="Discard draft"
+                onStay={() => setLeaving(false)}
+                onLeave={close}
+              />
             </div>
           ) : (
-            <div className="flex justify-end gap-2 max-sm:*:flex-1 md:col-span-2">
-              <Button type="button" variant="outline" onClick={leave}>
-                Cancel
-              </Button>
-              <Button disabled={busy || drafting}>
-                {busy && <LoaderCircle className="animate-spin" />}
-                Save draft
-              </Button>
+            <div className="grid gap-4 md:col-span-2">
+              <Refusal />
+              <div className="flex scroll-mb-6 justify-end gap-2 max-sm:*:flex-1">
+                <Button type="button" variant="outline" onClick={leave}>
+                  Cancel
+                </Button>
+                <Button disabled={busy || drafting}>
+                  {busy && <LoaderCircle className="animate-spin" />}
+                  Save draft
+                </Button>
+              </div>
             </div>
           )}
         </form>

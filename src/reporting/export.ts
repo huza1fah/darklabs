@@ -1,6 +1,7 @@
 import type { Tx } from "../db"
 import { billable, getDashboard, productPages, resolveScope } from "./dashboard"
 import { encodeCsv } from "./period"
+import { expenseJoin, orderProfit } from "./profit"
 import type { ExportKind, Scope } from "./types"
 
 const pounds = (value: number | null) => (value === null ? null : value / 100)
@@ -16,6 +17,9 @@ type ExportOrder = {
   refund: number
   fee: number | null
   cost: number | null
+  shipping: number | null
+  packaging: number | null
+  advertising: number | null
   profit: number | null
 }
 
@@ -43,6 +47,10 @@ export async function* csvChunks(tx: Tx, scope: Scope, kind: ExportKind = "summa
         "Prior sales GBP",
         "Sales change %",
         "Last synced UTC",
+        "Recorded shipping GBP",
+        "Recorded packaging GBP",
+        "Recorded advertising GBP",
+        "Orders with recorded expenses",
       ],
       ...d.perStore.map((s) => [
         clients.get(s.clientId)!,
@@ -62,6 +70,10 @@ export async function* csvChunks(tx: Tx, scope: Scope, kind: ExportKind = "summa
         pounds(s.previous.sales),
         s.change.sales,
         s.lastSyncedAt,
+        pounds(s.expensesRecorded ? s.shipping : null),
+        pounds(s.expensesRecorded ? s.packaging : null),
+        pounds(s.expensesRecorded ? s.advertising : null),
+        s.expensesRecorded,
       ]),
     ])
     return
@@ -87,6 +99,9 @@ export async function* csvChunks(tx: Tx, scope: Scope, kind: ExportKind = "summa
         "Price GBP",
         "Unit cost GBP",
         "Last synced UTC",
+        "Allocated gross sales GBP",
+        "Allocated profit after recorded costs GBP",
+        "Orders with recorded expenses",
       ],
     ])
     for await (const rows of productPages(tx, resolved)) {
@@ -107,6 +122,9 @@ export async function* csvChunks(tx: Tx, scope: Scope, kind: ExportKind = "summa
             pounds(p.price),
             pounds(p.unitCost),
             byStore.get(p.storeId)!.lastSyncedAt,
+            pounds(p.allocatedSales),
+            pounds(p.profit),
+            p.expensesRecorded,
           ]),
         ).slice(1)
       )
@@ -130,6 +148,9 @@ export async function* csvChunks(tx: Tx, scope: Scope, kind: ExportKind = "summa
       "Cost GBP",
       "Reconciled profit GBP",
       "Last synced UTC",
+      "Shipping GBP",
+      "Packaging GBP",
+      "Advertising GBP",
     ],
   ])
   // Keyset pages preserve PostgreSQL microseconds and avoid buffering every
@@ -141,9 +162,9 @@ export async function* csvChunks(tx: Tx, scope: Scope, kind: ExportKind = "summa
       `select o.id, o.store_id, o.order_ref,
               to_char(o.ordered_at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as ordered_at,
               o.status, ${billable} as included, o.total,o.refund,o.fee,o.cost,
-              case when o.reconciled_at is not null and ${billable}
-                   then (o.total::bigint-o.refund-o.fee-o.cost)::float8 end profit
+              e.shipping,e.packaging,e.advertising,${orderProfit} profit
          from orders o
+         ${expenseJoin}
         where o.agency_id=$1 and o.store_id=any($2::text[]) and o.ordered_at >= $3::timestamptz
           and (o.ordered_at,o.id) < ($4::timestamptz,$5::text)
         order by o.ordered_at desc,o.id desc limit 1000`,
@@ -168,6 +189,9 @@ export async function* csvChunks(tx: Tx, scope: Scope, kind: ExportKind = "summa
             pounds(o.cost),
             pounds(o.profit),
             store.lastSyncedAt,
+            pounds(o.shipping),
+            pounds(o.packaging),
+            pounds(o.advertising),
           ]
         }),
       ).slice(1)

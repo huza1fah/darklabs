@@ -2,9 +2,11 @@
 import {
   ArrowUpRight,
   ChartSpline,
+  Gauge,
   KeyRound,
   Link2,
   MessageSquareShare,
+  PencilLine,
   RefreshCw,
   ShieldCheck,
   Store as StoreIcon,
@@ -12,7 +14,7 @@ import {
 import { date, relative } from "@/lib/format"
 import type { Store } from "@/lib/models"
 import { useApp } from "../app"
-import { Empty, Logo, Panel, Status } from "../bits"
+import { Empty, Logo, More, Panel, Status } from "../bits"
 import { connectable, EbayProblem, ownsBusiness } from "../dialogs/connect-ebay"
 import { PageHead } from "../shell/page-head"
 import { Button } from "../ui/button"
@@ -31,7 +33,9 @@ export function Stores() {
     ? "eBay imports are paused. Figures stay as they were at the last completed sync."
     : expired
       ? !staff
-        ? "eBay access has expired. Reconnect to resume imports."
+        ? list.length === 1
+          ? "eBay access has expired. Reconnect to resume imports."
+          : `eBay access has expired for ${expired === 1 ? "one" : expired} of your stores. Reconnect to resume imports.`
         : expired === 1
           ? "One store needs its owner to approve access again on eBay."
           : `${expired} stores need their owners to approve access again on eBay.`
@@ -42,7 +46,7 @@ export function Stores() {
         : list.length
           ? staff
             ? "Every connection is working."
-            : "Your store is connected and importing on schedule."
+            : `Your ${list.length === 1 ? "store is" : "stores are"} connected and importing on schedule.`
           : canStart
             ? "Connect a store to start importing orders."
             : client
@@ -111,12 +115,47 @@ export function Stores() {
         {!staff && list.length > 0 && !data.portalOnly && (
           <p className="flex max-w-[74ch] items-start gap-2.5 px-2 text-sm text-ink-2">
             <ShieldCheck size={17} className="mt-0.5 text-ink-3" />
-            {data.agency.name} can read orders, fees and listings. It can’t see your password or change
-            anything on eBay. You can withdraw access from your eBay account settings.
+            {data.agency.name} can read orders, fees and listings.{" "}
+            {list.some((s) => s.can_publish)
+              ? "It can publish a listing edit once you’ve approved it, and change nothing else on eBay. It can’t see your password."
+              : "It can’t see your password or change anything on eBay."}{" "}
+            You can withdraw access from your eBay account settings.
           </p>
         )}
       </div>
     </>
+  )
+}
+
+/** What the owner allowed on top of reading orders, fees and listings. */
+function Extras({ store: s, owner }: { store: Store; owner: boolean }) {
+  const { route } = useApp()
+  return (
+    <div className="mt-5 flex flex-wrap items-center gap-x-8 gap-y-2.5 border-t pt-4 text-sm">
+      <dl className="contents">
+        {(
+          [
+            [Gauge, "Seller level", s.can_analyse, "Linked", "Not linked"],
+            [PencilLine, "Publishing listing edits", s.can_publish, "Allowed after approval", "Not allowed"],
+          ] as const
+        ).map(([Icon, label, on, yes, no]) => (
+          <div key={label} className="flex items-center gap-2">
+            <Icon size={16} strokeWidth={1.9} className="text-ink-3" />
+            <dt className="text-ink-2">{label}</dt>
+            <dd className={on ? "font-medium" : "text-ink-3"}>{on ? yes : no}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="text-xs text-ink-3">
+        {owner ? "Reconnect to change either one." : "The owner can change either one by reconnecting."}
+      </p>
+      <More
+        className="mr-5 ml-auto"
+        onClick={() => route("Account health", { clientId: s.client_id, storeId: "" })}
+      >
+        Account health
+      </More>
+    </div>
   )
 }
 
@@ -136,7 +175,8 @@ function Connection({ store: s }: { store: Store }) {
     !finance &&
     owner &&
     s.status !== "importing" &&
-    (!covered || (covered.orders > 0 && covered.withFees * 2 < covered.orders))
+    !!covered?.orders &&
+    covered.withFees * 2 < covered.orders
   // Expired access explains every failure on its own.
   const failures =
     s.status === "reconnect"
@@ -214,6 +254,7 @@ function Connection({ store: s }: { store: Store }) {
           <Freshness store={s} />
         </div>
       )}
+      {(data.ebay || data.demo) && s.status !== "pending" && <Extras store={s} owner={owner} />}
       {failures.map((f) => (
         <p key={f.kind} className="mt-4 rounded-[14px] bg-warn-soft px-3.5 py-2.5 text-sm text-warn">
           The last {f.kind === "reconcile" ? "reconciliation" : f.kind} import failed. {f.error}

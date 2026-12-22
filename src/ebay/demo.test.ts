@@ -155,6 +155,37 @@ test("reconnecting adds what was missed and leaves the store and its history in 
     if (!known.has(o.id)) assert.ok(+new Date(o.ordered_at) > +new Date(store.last_synced_at!))
 })
 
+test("the seller level is read only while its owner allows it", async () => {
+  const { cookie, clientId, id } = await owner(admin, "fern@example.org", { name: "Fern & Fold" }, "client")
+  const scope = { ...agency, clientId }
+  await post("confirm", cookie, { ...scope, name: "Fern & Fold" })
+  const levels = (storeId: string) =>
+    withAdmin(
+      async (tx) =>
+        (
+          await tx.query<{ allowed: boolean; feed: string; state: string; level: string | null }>(
+            `select s.can_analyse allowed,h.feed,h.state,h.profile->>'level' as level
+             from stores s left join health_snapshots h on h.store_id=s.id and h.feed<>'feedback'
+             where s.id=$1 order by h.feed`,
+            [storeId],
+          )
+        ).rows,
+    )
+  const first = await connectSample(id, { ...scope, analytics: true }, 0)
+  await first.imported
+  assert.deepEqual(await levels(first.storeId), [
+    { allowed: true, feed: "current", state: "ok", level: "ABOVE_STANDARD" },
+    { allowed: true, feed: "projected", state: "ok", level: "TOP_RATED" },
+  ])
+  await (
+    await connectSample(id, { ...scope, storeId: first.storeId }, 0)
+  ).imported
+  assert.deepEqual(await levels(first.storeId), [
+    { allowed: false, feed: "current", state: "consent", level: null },
+    { allowed: false, feed: "projected", state: "consent", level: null },
+  ])
+})
+
 test("a live installation has no sample connection", async () => {
   process.env.DARKLABS_DEMO = "0"
   try {

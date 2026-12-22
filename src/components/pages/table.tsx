@@ -1,7 +1,10 @@
 "use client"
 import { useState, type ReactNode } from "react"
-import { ArrowDown, ArrowUp, Search, X } from "lucide-react"
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Search, X } from "lucide-react"
+import { num } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { Button } from "../ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu"
 import { Input } from "../ui/input"
 
 export type Sort<K extends string> = { key: K; down: boolean }
@@ -72,5 +75,83 @@ export function SearchField({
         </button>
       )}
     </span>
+  )
+}
+
+/** One choice out of several, for a filter with more words than a row of segments has room for. */
+export function Pick<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: T
+  options: Record<T, string>
+  onChange: (value: T) => void
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="outline" aria-label={`${label}: ${options[value]}`}>
+          {options[value]}
+          <ChevronDown className="size-3.5! text-ink-3" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {(Object.keys(options) as T[]).map((key) => (
+          <DropdownMenuItem key={key} active={key === value} onSelect={() => onChange(key)}>
+            {options[key]}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** Appears once there is a second page. */
+export function Paging({
+  page,
+  size,
+  total,
+  more = total !== undefined && page * size < total,
+  onPage,
+}: {
+  page: number
+  size: number
+  /** Left out where nobody counts them. `more` then says whether there is another page. */
+  total?: number
+  more?: boolean
+  onPage: (page: number) => void
+}) {
+  if (page === 1 && !more) return null
+  return (
+    <div className="flex items-center justify-between gap-3 border-t px-5 py-3 text-sm text-ink-2">
+      <span className="tabular">
+        {total === undefined
+          ? `Page ${num(page)}`
+          : `${num((page - 1) * size + 1)} to ${num(Math.min(page * size, total))} of ${num(total)}`}
+      </span>
+      <span className="flex gap-1.5">
+        <Button
+          variant="outline"
+          size="icon-sm"
+          aria-label="Previous page"
+          disabled={page === 1}
+          onClick={() => onPage(page - 1)}
+        >
+          <ChevronLeft />
+        </Button>
+        <Button
+          variant="outline"
+          size="icon-sm"
+          aria-label="Next page"
+          disabled={!more}
+          onClick={() => onPage(page + 1)}
+        >
+          <ChevronRight />
+        </Button>
+      </span>
+    </div>
   )
 }

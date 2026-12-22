@@ -3,7 +3,7 @@ import { ChevronsUpDown, Plus } from "lucide-react"
 import { useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from "react"
 import { roles } from "@/lib/models"
 import { cn } from "@/lib/utils"
-import { canAddClient, navigation, useApp, type Page } from "../app"
+import { canAddClient, sectionOf, sections, useApp, type Page } from "../app"
 import { Avatar, Logo, Mark, Tip, storeState } from "../bits"
 import { Glass } from "../glass/lens"
 import { useLiquid } from "../glass/liquid"
@@ -57,7 +57,7 @@ function Item({
 export function Sidebar({ rail }: { rail: boolean }) {
   const { data, page, client, route, prefetch, show } = useApp()
   const room = useRoom()
-  const active = page === "Overview" && client ? "client:" + client.id : "page:" + page
+  const active = page === "Overview" && client ? "client:" + client.id : "page:" + sectionOf(page)
   const inClient = active.startsWith("client:")
   const pagesBead = useLiquid(inClient ? null : active, "y")
   const clientsBead = useLiquid(inClient ? active : null, "y")
@@ -76,7 +76,7 @@ export function Sidebar({ rail }: { rail: boolean }) {
   const open = data.tasks.filter((t) => t.status !== "done").length
   const drafts = data.reports.filter((r) => !r.published).length
   const counts: Partial<Record<Page, number>> = { Tasks: open, Reports: drafts }
-  const pages = navigation(data)
+  const pages = sections(data)
   const admin = data.role === "admin"
   const item = (p: Page) => {
     const Icon = icons[p]

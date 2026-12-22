@@ -222,12 +222,17 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /*
+    Animations still run for an instant, because dialogs and menus wait for them to end. Transitions don't run at
+    all. Even a very short one would hand an inherited colour down the page one level a frame.
+  */
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

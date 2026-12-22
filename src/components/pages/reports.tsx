@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ChartSpline,
   Download,
+  FileDown,
   FilePenLine,
   FileText,
   LoaderCircle,
@@ -49,6 +50,11 @@ export function Reports() {
               : stop(`Written by ${data.agency.name} for ${client?.name ?? "you"}`)
         }
       >
+        {data.role === "admin" && data.clients.length > 0 && (
+          <Button variant="outline" onClick={() => show({ kind: "report-pdf" })}>
+            <FileDown /> {data.demo ? "Report PDFs" : "PDFs and delivery"}
+          </Button>
+        )}
         {staff && reports.length > 0 && (
           <Button onClick={() => show({ kind: "report" })}>
             <Plus /> New report

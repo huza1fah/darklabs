@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { Dashboard, Product, Segment, Totals } from "@/reporting/types"
+import type { Signal } from "./action-task"
 import {
   cover,
   freshness,
@@ -23,6 +24,10 @@ const totals = (t: Partial<Totals> = {}): Totals => ({
   refunds: 0,
   fees: 0,
   costs: 0,
+  shipping: 0,
+  packaging: 0,
+  advertising: 0,
+  expensesRecorded: 0,
   aov: null,
   attention: 0,
   reconciled: 0,
@@ -51,6 +56,8 @@ const dashboard = (d: Partial<Dashboard> = {}): Dashboard => ({
 const store = (s: Partial<Store> = {}): Store => ({
   id: "s",
   client_id: "a",
+  can_publish: false,
+  can_analyse: false,
   name: "Alder UK",
   status: "connected",
   progress: 100,
@@ -68,6 +75,9 @@ const product = (p: Partial<Product> = {}): Product => ({
   stock: 10,
   price: 1000,
   unitCost: 400,
+  allocatedSales: 30000,
+  profit: 13500,
+  expensesRecorded: 0,
   ...p,
 })
 const client: Client = {
@@ -104,13 +114,20 @@ const workspace = (w: Partial<Workspace> = {}): Workspace => ({
   internalClients: true,
   portalOnly: false,
   canInvite: true,
+  mailEnabled: false,
+  mailSetup: false,
+  emailVerified: false,
   dashboard: dashboard(),
   feeds: [],
+  notices: [],
+  actions: [],
+  edits: [],
   ...w,
 })
 const task = (t: Partial<Task> = {}): Task => ({
   id: "t",
   client_id: "a",
+  action_key: null,
   title: "Check stock",
   description: null,
   internal: false,
@@ -203,6 +220,7 @@ test("missing fees or costs count as unknown and never as profit", () => {
     profit: 3500,
     costs: 5000,
     fees: 1000,
+    expenses: 0,
     refunds: 500,
     unknown: 0,
     complete: 0,
@@ -217,12 +235,32 @@ test("missing fees or costs count as unknown and never as profit", () => {
   assert.equal(part.profit + part.costs + part.fees + part.refunds + part.unknown, both.sales)
 })
 
+test("recorded expenses are a cost of their own, known or not", () => {
+  const paid = { shipping: 300, packaging: 100, advertising: 50, expensesRecorded: 2 }
+  const whole = totals({
+    sales: 10000,
+    refunds: 500,
+    fees: 1000,
+    costs: 5000,
+    profit: 3050,
+    orders: 10,
+    ...paid,
+  })
+  const parts = spending(whole)
+  assert.equal(parts.expenses, 450)
+  assert.equal(parts.profit + parts.costs + parts.fees + parts.refunds + parts.expenses, whole.sales)
+  // An order can have its postage recorded while its fee is still missing. The postage is not unknown.
+  const missing = totals({ sales: 5000, fees: null, costs: null, profit: null, orders: 5, ...paid })
+  assert.equal(spending(missing, [missing]).unknown, 4550)
+})
+
 test("stock cover and margin stay blank when an input is missing", () => {
   assert.equal(cover(product(), 30), 10)
   assert.equal(cover(product({ stock: null }), 30), null)
   assert.equal(cover(product({ units: 0 }), 30), null)
-  assert.equal(margin(product()), 0.6)
-  assert.equal(margin(product({ unitCost: null })), null)
+  assert.equal(margin(product()), 45)
+  assert.equal(margin(product({ profit: null })), null)
+  assert.equal(margin(product({ allocatedSales: 0, profit: 0 })), null)
 })
 
 test("the queue puts lost connections first and words them for whoever can act", () => {
@@ -251,13 +289,59 @@ test("the queue puts lost connections first and words them for whoever can act",
   const staff = matters(data, when)
   assert.deepEqual(
     staff.map((m) => m.id),
-    ["store-s", "task-late", "orders", "stock-sA1", "report-r"],
+    ["store-s", "task-late", "orders", "stock-s/A1", "report-r"],
   )
   assert.equal(staff[0].title, "Alder UK is disconnected")
   assert.equal(staff[1].detail, "2 days overdue")
   const owner = matters({ ...data, role: "owner", reports: [] }, when)
   assert.equal(owner[0].title, "Reconnect Alder UK")
   assert.deepEqual(matters({ ...data, role: "viewer" }, when), [])
+})
+
+test("a listing edit waits on the client first, and on the agency once it is approved", () => {
+  const when = { today: "2026-03-10", days: 30 }
+  const data = workspace({
+    edits: [
+      { client_id: "a", pending: 2, approved: 1 },
+      { client_id: "b", pending: 1, approved: 0 },
+    ],
+  })
+  assert.deepEqual(
+    matters(data, when).map((m) => [m.title, m.clientId, m.tone]),
+    [["1 approved edit to put on eBay", "a", "info"]],
+  )
+  const owner = matters({ ...data, role: "owner", edits: data.edits.slice(0, 1) }, when)
+  assert.deepEqual(
+    owner.map((m) => [m.title, m.tone]),
+    [["2 listing edits to approve", "warning"]],
+  )
+  assert.deepEqual(matters({ ...data, role: "viewer" }, when), [])
+  assert.deepEqual(matters({ ...data, edits: [{ client_id: "a", pending: 3, approved: 0 }] }, when), [])
+})
+
+test("alerts join the team's queue until somebody has a task for them, and never reach the client", () => {
+  const signal = (rule: Signal["rule"]): Signal => ({
+    key: rule + "/s",
+    rule,
+    clientId: "a",
+    storeId: "s",
+    store: "Alder UK",
+    title: "Refunds at 12.0% of sales",
+    detail: "",
+    priority: "high",
+    recommendation: "",
+    examples: [],
+  })
+  const when = { today: "2026-03-10", days: 30 }
+  const data = workspace({ actions: [signal("refunds"), signal("stock")] })
+  assert.deepEqual(
+    matters(data, when).map((m) => m.id),
+    ["signal-refunds/s"],
+  )
+  const taken = task({ action_key: "refunds/s" })
+  assert.deepEqual(matters({ ...data, tasks: [taken] }, when), [])
+  assert.equal(matters({ ...data, tasks: [{ ...taken, status: "done" }] }, when).length, 1)
+  assert.deepEqual(matters({ ...data, role: "owner" }, when), [])
 })
 
 test("setup progress follows the furthest step that is proven", () => {

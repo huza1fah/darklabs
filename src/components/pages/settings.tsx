@@ -1,7 +1,7 @@
 "use client"
 import { useEffect, useMemo, useState, type CSSProperties } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { CircleAlert, CircleCheck, Globe, Link2, LoaderCircle } from "lucide-react"
+import { CircleAlert, CircleCheck, Globe, Link2, LoaderCircle, Mail } from "lucide-react"
 import { brandAdvice, brandVariables, clientColours, isHex } from "@/lib/color"
 import { stop } from "@/lib/format"
 import { useApp } from "../app"
@@ -249,7 +249,7 @@ export function Settings() {
               />
             </label>
             {data.ebaySetup && (
-              <div className="flex flex-wrap items-center gap-4 pt-4">
+              <div className="flex flex-wrap items-center gap-4 py-4">
                 <span className="min-w-0 flex-1 basis-52">
                   <span className="block font-medium">eBay app</span>
                   <span className="text-sm text-ink-2">
@@ -263,6 +263,25 @@ export function Settings() {
                 <Button type="button" variant="outline" onClick={() => show({ kind: "ebay-setup" })}>
                   <Link2 /> {data.ebay ? "View setup" : "Set up eBay"}
                 </Button>
+              </div>
+            )}
+            {!data.demo && (
+              <div className="flex flex-wrap items-center gap-4 pt-4">
+                <span className="min-w-0 flex-1 basis-52">
+                  <span className="block font-medium">Email sender</span>
+                  <span className="text-sm text-ink-2">
+                    {data.mailEnabled
+                      ? "Connected. It sends invitations, password resets and report emails"
+                      : data.mailSetup
+                        ? "Not set up yet. Invitations, password resets and report emails need one"
+                        : "Whoever runs the server can set one up"}
+                  </span>
+                </span>
+                {data.mailSetup && (
+                  <Button type="button" variant="outline" onClick={() => show({ kind: "mail-setup" })}>
+                    <Mail /> {data.mailEnabled ? "Replace sender" : "Set up email"}
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -409,7 +428,7 @@ function Preview({ view, draft }: { view: View; draft: Draft }) {
                 </p>
                 <p className="mt-3 text-sm">Open your invitation within seven days.</p>
                 <p className="mt-1 truncate text-sm text-[#2a56c6] underline">
-                  https://portal.example.com/?invite=…
+                  https://portal.example.com/#invite=…
                 </p>
               </div>
             </div>

@@ -5,6 +5,7 @@ import { toast } from "sonner"
 import { api } from "@/lib/client"
 import { address } from "@/lib/location"
 import type { Store, Workspace } from "@/lib/models"
+import { cn } from "@/lib/utils"
 import { useApp } from "../app"
 import { Field, Problem } from "../bits"
 import { Button } from "../ui/button"
@@ -32,7 +33,70 @@ export const connectable = (data: Workspace) =>
         !data.stores.some((s) => s.client_id === c.id)),
   )
 
-type Request = { clientId: string; storeId?: string; enroll?: { name: string; confirmOwner: boolean } }
+/** What the owner may allow on top. eBay asks for each one by name, and both are off unless they are ticked. */
+export type Extras = { analytics: boolean; publishing: boolean }
+export const extrasOf = (store?: Store): Extras => ({
+  analytics: !!store?.can_analyse,
+  publishing: !!store?.can_publish,
+})
+
+export function OptionalAccess({
+  value,
+  onChange,
+  title = "You can also allow",
+}: {
+  value: Extras
+  onChange: (value: Extras) => void
+  title?: string
+}) {
+  const { data } = useApp()
+  const choices = [
+    {
+      key: "analytics",
+      label: "Reading your seller level",
+      hint: "Shows eBay’s rating of your store and what it expects next.",
+    },
+    {
+      key: "publishing",
+      label: "Publishing listing edits you approve",
+      hint: data.demo
+        ? "Not part of the demo, which has no eBay account to publish to."
+        : `${data.agency.name} can change a title or description on eBay, each one only after you say yes.`,
+    },
+  ] as const
+  return (
+    <fieldset className="grid gap-3">
+      <legend className="mb-2.5 text-base font-semibold">{title}</legend>
+      {choices.map(({ key, label, hint }) => {
+        const off = key === "publishing" && data.demo
+        return (
+          <label
+            key={key}
+            className={cn("flex items-start gap-3 text-sm", off ? "text-ink-3" : "cursor-pointer")}
+          >
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4.5 shrink-0"
+              disabled={off}
+              checked={!off && value[key]}
+              onChange={(e) => onChange({ ...value, [key]: e.target.checked })}
+            />
+            <span>
+              {label}
+              <span className={cn("block text-xs", !off && "text-ink-2")}>{hint}</span>
+            </span>
+          </label>
+        )
+      })}
+    </fieldset>
+  )
+}
+
+type Request = Extras & {
+  clientId: string
+  storeId?: string
+  enroll?: { name: string; confirmOwner: boolean }
+}
 
 /** Hands over to eBay's own approval page. The destination is checked before the browser leaves. */
 export function useConnect() {
@@ -44,7 +108,7 @@ export function useConnect() {
     : data.ebay || data.demo
       ? ""
       : "Your agency still needs to switch on eBay connections. You’ll be able to continue from here once it has."
-  async function begin({ clientId, storeId, enroll }: Request) {
+  async function begin({ clientId, storeId, enroll, analytics, publishing }: Request) {
     if (pending) return
     setPending(true)
     setError("")
@@ -60,7 +124,12 @@ export function useConnect() {
         created = true
       }
       if (data.demo) {
-        await api("/api/platform/demo-connect", { agencyId: scope.agencyId, clientId, storeId })
+        await api("/api/platform/demo-connect", {
+          agencyId: scope.agencyId,
+          clientId,
+          storeId,
+          analytics,
+        })
         show(null)
         toast.success(
           storeId
@@ -76,6 +145,8 @@ export function useConnect() {
         agencyId: scope.agencyId,
         clientId,
         storeId,
+        analytics,
+        publishing,
       })
       const url = new URL(result.url)
       if (
@@ -128,6 +199,7 @@ export function EbayProblem({ className }: { className?: string }) {
 export function ConnectEbay({ store }: { store?: Store }) {
   const { data, client } = useApp()
   const { begin, pending, error, setError, unavailable } = useConnect()
+  const [extras, setExtras] = useState(extrasOf(store))
   const admin = data.role === "admin"
   const eligible = connectable(data)
   const [selected, select] = useState(
@@ -150,6 +222,7 @@ export function ConnectEbay({ store }: { store?: Store }) {
         e.preventDefault()
         const form = new FormData(e.currentTarget)
         void begin({
+          ...extras,
           clientId: selected,
           storeId: store?.id,
           enroll: enroll
@@ -203,6 +276,12 @@ export function ConnectEbay({ store }: { store?: Store }) {
             to sign in and approve access themselves.
           </p>
         </>
+      )}
+      <OptionalAccess value={extras} onChange={setExtras} />
+      {store && (
+        <p className="text-xs text-ink-2">
+          What you choose here replaces what {data.agency.name} was allowed to do before.
+        </p>
       )}
       <p className="flex items-start gap-2.5 rounded-[16px] bg-well p-3.5 text-sm text-ink-2">
         <ShieldCheck size={18} className="text-brand" />

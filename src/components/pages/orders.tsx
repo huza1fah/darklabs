@@ -1,8 +1,8 @@
 "use client"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import { ChevronLeft, ChevronRight, PackageCheck, SearchX, X } from "lucide-react"
-import { api, query } from "@/lib/client"
+import { PackageCheck, SearchX, X } from "lucide-react"
+import { query } from "@/lib/client"
 import { date, gbp, num, time } from "@/lib/format"
 import type { Order } from "@/lib/models"
 import { cn } from "@/lib/utils"
@@ -12,9 +12,10 @@ import { Glass } from "../glass/lens"
 import { Segments } from "../glass/liquid"
 import { PageHead } from "../shell/page-head"
 import { Button } from "../ui/button"
-import { OrderDetail, OrderStatus, orderProfit } from "./order-detail"
+import { useRead } from "../use-read"
+import { OrderDetail, OrderStatus } from "./order-detail"
 import { ExportButton } from "./parts"
-import { SearchField } from "./table"
+import { Paging, SearchField } from "./table"
 
 type Result = { total: number; orders: Order[] }
 const size = 20
@@ -23,40 +24,19 @@ export function Orders() {
   const { scope, show, attention, route, data, client, staff } = useApp()
   const [q, search] = useState("")
   const [page, setPage] = useState(1)
-  const [result, setResult] = useState<Result>()
-  const [waiting, setWaiting] = useState(true)
-  const [error, setError] = useState("")
   const [selected, select] = useState<string | null>(null)
   const wide = useMedia("(min-width: 1180px)")
   const table = useRef<HTMLTableSectionElement>(null)
-  const param = query({ ...scope, q: q.trim(), page, attention })
   const place = query({ ...scope, attention })
+  const { result, waiting, error } = useRead<Result>(
+    "/api/platform/orders?" + query({ ...scope, q: q.trim(), page, attention }),
+    { after: data, delay: q ? 220 : 0 },
+  )
 
   useEffect(() => {
     setPage(1)
     select(null)
   }, [place])
-  useEffect(() => {
-    let alive = true
-    setWaiting(true)
-    const timer = setTimeout(
-      () =>
-        api<Result>("/api/platform/orders?" + param)
-          .then((v) => {
-            if (!alive) return
-            setResult(v)
-            setError("")
-          })
-          .catch((e) => alive && setError(e.message))
-          .finally(() => alive && setWaiting(false)),
-      q ? 220 : 0,
-    )
-    return () => {
-      alive = false
-      clearTimeout(timer)
-    }
-  }, [param, data])
-
   const orders = result?.orders ?? []
   const open = wide ? orders.find((o) => o.id === selected) : undefined
   const choose = useCallback(
@@ -178,7 +158,7 @@ export function Orders() {
                 </thead>
                 <tbody ref={table}>
                   {orders.map((o) => {
-                    const profit = orderProfit(o)
+                    const { profit } = o
                     const owner = data.clients.find((c) => c.id === o.client_id)
                     const more = o.items.length - 1
                     return (
@@ -262,33 +242,7 @@ export function Orders() {
               </table>
             </div>
           )}
-          {total > size && (
-            <div className="flex items-center justify-between gap-3 border-t px-5 py-3 text-sm text-ink-2">
-              <span className="tabular">
-                {num((page - 1) * size + 1)} to {num(Math.min(page * size, total))} of {num(total)}
-              </span>
-              <span className="flex gap-1.5">
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Previous page"
-                  disabled={page === 1}
-                  onClick={() => setPage(page - 1)}
-                >
-                  <ChevronLeft />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Next page"
-                  disabled={page * size >= total}
-                  onClick={() => setPage(page + 1)}
-                >
-                  <ChevronRight />
-                </Button>
-              </span>
-            </div>
-          )}
+          <Paging page={page} size={size} total={total} onPage={setPage} />
         </section>
         <AnimatePresence>
           {open && (

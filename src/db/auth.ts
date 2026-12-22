@@ -31,10 +31,7 @@ async function configureAuth() {
   if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
     throw new Error("BETTER_AUTH_URL requires HTTPS outside localhost")
   }
-  const reset =
-    !demo && process.env.SMTP_URL && process.env.SMTP_FROM
-      ? (await import("../lib/reset-mail")).sendResetPassword
-      : undefined
+  const reset = !demo ? (await import("../lib/reset-mail")).sendResetPassword : undefined
   const connection = await authDatabase()
   const db =
     connection.kind === "pg" ? postgres(connection.pool, { schema }) : embedded(connection.db, { schema })

@@ -45,6 +45,9 @@ export function narrow(data: Workspace, clientId: string): Workspace | null {
     tasks: mine(data.tasks),
     notes: mine(data.notes),
     reports: mine(data.reports),
+    notices: mine(data.notices),
+    actions: data.actions.filter((a) => a.clientId === clientId),
+    edits: mine(data.edits),
     feeds: data.feeds.filter((f) => stores.has(f.store_id)),
   }
 }
@@ -65,7 +68,11 @@ export function asOwner(data: Workspace, clientId: string): Workspace {
     people: [],
     invitations: [],
     feeds: [],
+    notices: [],
+    actions: [],
+    edits: mine(data.edits),
     ebaySetup: false,
+    mailSetup: false,
     canInvite: false,
     agencies: data.agencies.filter((a) => a.id === data.agency.id),
   }
@@ -123,4 +130,5 @@ export const known = (t: Totals) => ({
   fees: t.orders ? t.withFees / t.orders : 1,
   costs: t.orders ? t.costed / t.orders : 1,
   reconciled: t.orders ? t.reconciled / t.orders : 1,
+  expenses: t.orders ? t.expensesRecorded / t.orders : 1,
 })

@@ -4,6 +4,7 @@ services:
   web:
     environment: &managed
       DARKLABS_EBAY_DIR: /run/darklabs-ebay
+      DARKLABS_MAIL_KEY: ${DARKLABS_MAIL_KEY:-}
       DARKLABS_EBAY_KEY: ${DARKLABS_EBAY_KEY:?Set an independent base64 32 byte key}
       DARKLABS_EBAY_ADMIN_ID: ${DARKLABS_EBAY_ADMIN_ID:?Set the platform admin ID}
       DARKLABS_EBAY_AGENCY_ID: ${DARKLABS_EBAY_AGENCY_ID:?Set the platform agency ID}

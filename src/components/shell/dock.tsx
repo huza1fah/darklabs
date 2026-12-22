@@ -1,7 +1,7 @@
 "use client"
 import { useState } from "react"
 import { Ellipsis } from "lucide-react"
-import { navigation, useApp, type Page } from "../app"
+import { navigation, sectionOf, sections, useApp, type Page } from "../app"
 import { Logo, storeState } from "../bits"
 import { Glass } from "../glass/lens"
 import { useLiquid } from "../glass/liquid"
@@ -13,13 +13,16 @@ export function Dock() {
   const { data, staff, page, client, route } = useApp()
   const [more, setMore] = useState(false)
   const pages = navigation(data)
-  const main = staff
-    ? (["Overview", "Orders", "Tasks", "Reports"] as Page[])
-    : pages.length > 5
-      ? pages.slice(0, 4)
-      : pages
+  const top = sections(data)
+  const main: Page[] = staff
+    ? ["Overview", "Orders", "Tasks", "Reports"]
+    : top.length > 5
+      ? ["Overview", "Orders", "Profit", "Reports"]
+      : top
+  // The sheet has room to name every other page, including those that share a place in the menu.
   const rest = pages.filter((p) => !main.includes(p))
-  const { track, bead } = useLiquid(main.includes(page) ? page : rest.length ? "more" : null)
+  const here = sectionOf(page)
+  const { track, bead } = useLiquid(main.includes(here) ? here : rest.length ? "more" : null)
   if (pages.length < 2) return null
   const go = (p: Page) => {
     setMore(false)
@@ -38,7 +41,7 @@ export function Dock() {
                 key={p}
                 type="button"
                 data-bead={p}
-                aria-current={page === p ? "page" : undefined}
+                aria-current={here === p ? "page" : undefined}
                 onClick={() => go(p)}
               >
                 <Icon size={21} />
@@ -50,7 +53,7 @@ export function Dock() {
             <button
               type="button"
               data-bead="more"
-              data-on={rest.includes(page) || undefined}
+              data-on={!main.includes(here) || undefined}
               aria-haspopup="dialog"
               onClick={() => setMore(true)}
             >

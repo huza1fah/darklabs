@@ -65,11 +65,22 @@ export function SalesSplit({
       look: "split-2",
       explain: "Final value and processing",
     })
+  if (totals.expensesRecorded)
+    parts.push({
+      key: "expenses",
+      label: "Shipping, packaging and ads",
+      amount: known.expenses,
+      look: "split-3",
+      explain:
+        totals.orders === 1
+          ? "Recorded by hand"
+          : `Recorded for ${num(totals.expensesRecorded)} of ${plural(totals.orders, "order")}`,
+    })
   parts.push({
     key: "refunds",
     label: "Refunds",
     amount: known.refunds,
-    look: "split-3",
+    look: "split-4",
     explain: "Returned to buyers",
   })
   const whole = Math.max(
@@ -102,7 +113,7 @@ export function SalesSplit({
         {parts.map((p) => (
           <div
             key={p.key}
-            className="flex items-start gap-3 border-b py-2.5 last:border-0 @md:nth-last-[2]:border-0"
+            className="flex items-start gap-3 border-b py-2.5 last:border-0 @md:nth-last-[2]:odd:border-0"
             onPointerEnter={() => setOver(p.key)}
             onPointerLeave={() => setOver(null)}
           >
@@ -124,7 +135,8 @@ export function SalesSplit({
       </dl>
       {profit !== null && profit < 0 && (
         <p className="mt-3 text-sm text-bad">
-          Costs, fees and refunds came to {gbp(-profit)} more than sales across {num(totals.orders)} orders.
+          Costs, fees and refunds came to {gbp(-profit)} more than sales across{" "}
+          {plural(totals.orders, "order")}.
         </p>
       )}
     </div>

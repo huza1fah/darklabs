@@ -18,7 +18,11 @@ const DialogClose = DialogPrimitive.Close
 let place: HTMLElement | null = null
 if (typeof document !== "undefined")
   document.addEventListener("focusin", ({ target }) => {
-    if (target instanceof HTMLElement && !target.closest('[role="dialog"], [role="menu"]')) place = target
+    if (!(target instanceof HTMLElement)) return
+    // A menu opened with the mouse takes the focus before its button has had it, so the menu names its button.
+    const menu = target.closest('[role="menu"]')
+    const from = menu ? document.getElementById(menu.getAttribute("aria-labelledby") ?? "") : target
+    if (from && !from.closest('[role="dialog"], [role="menu"]')) place = from
   })
 
 /**

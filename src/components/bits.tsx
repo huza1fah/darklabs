@@ -197,11 +197,14 @@ export function Delta({
   value,
   reverse = false,
   quiet = false,
+  points = false,
   className,
 }: {
   value: number | null
   reverse?: boolean
   quiet?: boolean
+  /** The value is itself a percentage, so its change is counted in points. */
+  points?: boolean
   className?: string
 }) {
   if (value === null) return quiet ? null : <span className="text-xs text-ink-3">No comparison</span>
@@ -218,7 +221,7 @@ export function Delta({
     >
       {!flat && <Icon size={14} strokeWidth={2.1} aria-hidden />}
       <span className="sr-only">{value < 0 ? "Down" : "Up"}</span>
-      {percent(value)}
+      {points ? Math.abs(value).toFixed(1) + " pts" : percent(value)}
     </span>
   )
 }
@@ -231,25 +234,24 @@ export function Figure({
   className,
 }: {
   value: number | null | undefined
-  kind?: "money" | "count"
+  kind?: "money" | "count" | "percent" | "times"
   digits?: number
   className?: string
 }) {
-  if (value == null) return <span className={cn("figure text-ink-3", className)}>Incomplete</span>
+  if (value == null) return <span className={cn("figure text-ink-2", className)}>Incomplete</span>
+  const decimals = { minimumFractionDigits: digits, maximumFractionDigits: digits }
   return (
     <NumberFlow
       className={cn("figure", className)}
-      value={kind === "money" ? value / 100 : value}
+      value={kind === "money" || kind === "percent" ? value / 100 : value}
       locales="en-GB"
+      suffix={kind === "times" ? "×" : undefined}
       format={
         kind === "money"
-          ? {
-              style: "currency",
-              currency: "GBP",
-              minimumFractionDigits: digits,
-              maximumFractionDigits: digits,
-            }
-          : { maximumFractionDigits: 0 }
+          ? { style: "currency", currency: "GBP", ...decimals }
+          : kind === "percent"
+            ? { style: "percent", ...decimals }
+            : decimals
       }
       transformTiming={{ duration: 620, easing: "cubic-bezier(0.22, 0.9, 0.24, 1)" }}
       opacityTiming={{ duration: 280, easing: "ease-out" }}
@@ -374,7 +376,7 @@ export function Problem({ children, className }: { children: ReactNode; classNam
 }
 
 export function Skeleton({ className, style }: { className?: string; style?: CSSProperties }) {
-  return <span aria-hidden className={cn("shimmer block rounded-md", className)} style={style} />
+  return <span aria-hidden className={cn("skeleton block rounded-md", className)} style={style} />
 }
 
 /** A text button that leads somewhere. On hover an arrow slides out beside it, without moving the label. */
