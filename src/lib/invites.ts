@@ -1,9 +1,21 @@
 import { z } from "zod"
 import { mailTransport } from "./mail-transport"
 import { availability } from "./availability"
+import { stop } from "./format"
 import { type Tx, withAdmin, isDemo } from "@/db"
 import { createUser } from "@/db/auth"
-import { check, digest, email, id, title, newToken, origin, lockMemberships, type Access } from "./server"
+import {
+  check,
+  clientColour,
+  digest,
+  email,
+  id,
+  title,
+  newToken,
+  origin,
+  lockMemberships,
+  type Access,
+} from "./server"
 import { type User } from "./models"
 
 export async function invitation(token: string, form?: Record<string, unknown>, user?: User | null) {
@@ -102,11 +114,10 @@ export async function invite(tx: Tx, ctx: Access, form: Record<string, unknown>,
   if (newClient) {
     const {
       rows: [client],
-    } = await tx.query("insert into clients (agency_id,name,contact_email) values ($1,$2,$3) returning id", [
-      ctx.agencyId,
-      title.parse(form.name),
-      address,
-    ])
+    } = await tx.query(
+      "insert into clients (agency_id,name,contact_email,avatar_color) values ($1,$2,$3,$4) returning id",
+      [ctx.agencyId, title.parse(form.name), address, await clientColour(tx, ctx.agencyId)],
+    )
     clientId = client.id
   } else if (role !== "admin") check(ctx.clients.some((c) => c.id === clientId))
   const matches = await tx.query(
@@ -147,7 +158,7 @@ export async function deliver(
       to: link.email,
       subject: "Invitation to " + name,
       text:
-        (ctx.agency.branding.inviteTemplate || "You have been invited to " + name + ".") +
+        (ctx.agency.branding.inviteTemplate || stop("You have been invited to " + name)) +
         "\n\nOpen your invitation within seven days.\n" +
         link.url,
     })

@@ -77,6 +77,31 @@ export const shops: SampleShop[] = [
   },
 ]
 
+/** Listings for stores that are connected while the demo is running. None of them has a unit cost yet. */
+export const catalogues: Item[][] = [
+  [
+    ["HW-AP-02", "Linen apron in oat", 3400, 1490, 27],
+    ["HW-SB-31", "Olive wood serving board", 4250, 2180, 18],
+    ["HW-CN-06", "Beeswax candle pair", 1895, 720, 64],
+    ["HW-TH-12", "Heather wool throw", 6900, 3650, 9],
+    ["HW-PD-26", "Enamel pie dish 26cm", 2250, 980, 41],
+  ],
+  [
+    ["GD-WC-15", "Copper watering can 1.5L", 4495, 2260, 22],
+    ["GD-PL-03", "Terracotta planter set", 3650, 1740, 35],
+    ["GD-SC-08", "Bypass secateurs", 2895, 1210, 12],
+    ["GD-TW-10", "Jute garden twine 100m", 895, 260, 120],
+    ["GD-KN-01", "Folding garden kneeler", 3995, 1980, 16],
+  ],
+  [
+    ["ST-NB-05", "Dot grid notebook A5", 1450, 480, 88],
+    ["ST-PN-14", "Brass ballpoint pen", 3200, 1360, 31],
+    ["ST-DT-02", "Walnut desk tidy", 4800, 2390, 14],
+    ["ST-WP-52", "Weekly planner pad", 1295, 390, 57],
+    ["ST-LP-09", "Leather pencil roll", 2950, 1280, 7],
+  ],
+]
+
 // Fixed seed lets integration tests compare balances across fresh demo databases.
 function generator(seed: number) {
   let state = seed
@@ -156,3 +181,4 @@ export function sampleOrders(shop: SampleShop, shopIndex: number, now: Date) {
   }
   return { rows, lastSync: new Date(lastSync).toISOString() }
 }
+export type SampleOrder = ReturnType<typeof sampleOrders>["rows"][number]

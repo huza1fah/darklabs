@@ -6,7 +6,8 @@ import { config, EbayError, ebayConfigured, grant, hash, read, scope, scopeRoot,
 export { EbayError, ebayConfigured }
 export { ebayDeletion } from "./notifications"
 
-async function owner(tx: Tx, userId: string, clientId: string, storeId: string | null) {
+/** The one rule for who may connect which store. The demo's stand-in for eBay asks it too. */
+export async function owner(tx: Tx, userId: string, clientId: string, storeId: string | null) {
   // A fresh authority check is required on callback too. Lock the client while
   // checking capacity to prevent two consent windows exceeding the store limit.
   const {

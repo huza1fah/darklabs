@@ -2,7 +2,7 @@
 
 ## Configure a sandbox pilot
 
-1. Plan separate web and worker processes against one dedicated PostgreSQL database. Set `DARKLABS_STAGE=staging` with `EBAY_ENV=sandbox` for this pilot. Complete configuration before launching. See [deployment instructions](../../OPERATIONS.md). Set `DATABASE_URL`, `BETTER_AUTH_URL` and the authentication secret as described in the project README. Use a stable HTTPS origin for the portal. The embedded demo never opens live consent.
+1. Plan separate web and worker processes against one dedicated PostgreSQL database. Set `DARKLABS_STAGE=staging` with `EBAY_ENV=sandbox` for this pilot. Complete configuration before launching. See [deployment instructions](../../OPERATIONS.md). Set `DATABASE_URL`, `BETTER_AUTH_URL` and the authentication secret as described in the project README. Use a stable HTTPS origin for the portal. The embedded demo never opens live consent. It imports sample orders instead, using `src/ebay/demo.ts`, which refuses to run anywhere else.
 2. In [eBay application keys](https://developer.ebay.com/my/keys), choose one environment and create an OAuth redirect URL name (RuName). Configure the accepted and declined URLs as `https://YOUR-PORTAL/api/ebay/callback`. Put the generated RuName in `EBAY_RUNAME`. Keep session cookies on the registered portal host. Strip callback query strings from web server and analytics logs.
 3. Enable the following [OAuth scopes](https://developer.ebay.com/develop/guides/sell/authorization) on that keyset. Use the corresponding sandbox credentials for the sandbox. The scopes have the same prefix in both environments.
 

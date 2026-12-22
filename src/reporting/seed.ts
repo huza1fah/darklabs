@@ -1,13 +1,46 @@
 import type { Tx } from "../db"
 import { dateKey, shiftDate } from "./period"
-import { sampleOrders, shops, type SampleShop } from "./sample-orders"
+import { sampleOrders, shops, type SampleOrder, type SampleShop } from "./sample-orders"
 
 const gbp = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" })
+
+/**
+ * Saves sample orders in one round trip, preserving the same foreign keys and reconciliation evidence as a
+ * background import.
+ */
+export async function saveSampleOrders(
+  tx: Tx,
+  scope: readonly [string, string, string],
+  rows: SampleOrder[],
+) {
+  await tx.query(
+    `with batch as materialized (
+       select * from jsonb_to_recordset($4::jsonb) as i(
+         id text,ref text,sku text,title text,quantity int,total int,refund int,fee int,
+         cost int,status text,ordered timestamptz,reconciled timestamptz,attention bool)
+     ), incoming as (
+       insert into orders (agency_id,client_id,store_id,id,order_ref,ordered_at,status,
+                           total,refund,fee,cost,reconciled_at,needs_attention)
+       select $1,$2,$3,id,ref,ordered,status,total,refund,fee,cost,reconciled,attention from batch
+       returning id
+     ), lines as (
+       insert into order_items (agency_id,client_id,store_id,order_id,sku,title,quantity,amount)
+       select $1,$2,$3,id,sku,title,quantity,total from batch join incoming using(id)
+     )
+     insert into finance_transactions
+       (agency_id,client_id,store_id,transaction_id,order_ref,kind,amount,fee,occurred_at)
+       select $1,$2,$3,id,ref,'SALE',total,fee,ordered from batch where fee is not null
+       union all
+       select $1,$2,$3,id || '-refund',ref,'REFUND',-refund,0,ordered + interval '1 day'
+       from batch where refund > 0 and fee is not null`,
+    [...scope, JSON.stringify(rows)],
+  )
+}
 
 async function seedStore(tx: Tx, shop: SampleShop, index: number, now: Date) {
   const { agency, client, store, name, colour, contact, items, offline } = shop
   const { rows, lastSync } = sampleOrders(shop, index, now)
-  const scope = [agency, client, store]
+  const scope = [agency, client, store] as const
   await tx.query(
     `insert into clients (agency_id,id,name,contact_email,avatar_color,business_confirmed)
      values ($1,$2,$3,$4,$5,true)`,
@@ -43,30 +76,7 @@ async function seedStore(tx: Tx, shop: SampleShop, index: number, now: Date) {
       unitCost,
     ])
   }
-  // Insert a store in one round trip, preserving the same foreign keys and
-  // reconciliation evidence as a background import.
-  await tx.query(
-    `with batch as materialized (
-       select * from jsonb_to_recordset($4::jsonb) as i(
-         id text,ref text,sku text,title text,quantity int,total int,refund int,fee int,
-         cost int,status text,ordered timestamptz,reconciled timestamptz,attention bool)
-     ), incoming as (
-       insert into orders (agency_id,client_id,store_id,id,order_ref,ordered_at,status,
-                           total,refund,fee,cost,reconciled_at,needs_attention)
-       select $1,$2,$3,id,ref,ordered,status,total,refund,fee,cost,reconciled,attention from batch
-       returning id
-     ), lines as (
-       insert into order_items (agency_id,client_id,store_id,order_id,sku,title,quantity,amount)
-       select $1,$2,$3,id,sku,title,quantity,total from batch join incoming using(id)
-     )
-     insert into finance_transactions
-       (agency_id,client_id,store_id,transaction_id,order_ref,kind,amount,fee,occurred_at)
-       select $1,$2,$3,id,ref,'SALE',total,fee,ordered from batch where fee is not null
-       union all
-       select $1,$2,$3,id || '-refund',ref,'REFUND',-refund,0,ordered + interval '1 day'
-       from batch where refund > 0 and fee is not null`,
-    [...scope, JSON.stringify(rows)],
-  )
+  await saveSampleOrders(tx, scope, rows)
   const today = dateKey(now)
   const report = async (days: number, published: boolean) => {
     const start = shiftDate(today, 1 - days)

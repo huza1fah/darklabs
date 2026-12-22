@@ -2,6 +2,7 @@ import { randomBytes, createHash } from "node:crypto"
 import { isDemo, withAdmin, type Tx } from "@/db"
 import { createUser } from "@/db/auth"
 import { type Role, type Agency, type User, personas } from "./models"
+import { nextColour } from "./color"
 import { seedData } from "@/reporting"
 import { z } from "zod"
 
@@ -187,4 +188,13 @@ export type Access = Awaited<ReturnType<typeof access>>
 // admins could concurrently remove one another and leave no administrator.
 export async function lockMemberships(tx: Tx, agencyId: string) {
   await tx.query("select pg_advisory_xact_lock(172003,hashtext($1::text))", [agencyId])
+}
+
+/** A new client's own colour. Its logo, chart lines and light all use it, so no two should match early on. */
+export async function clientColour(tx: Tx, agencyId: string) {
+  const { rows } = await tx.query<{ avatar_color: string }>(
+    "select avatar_color from clients where agency_id=$1",
+    [agencyId],
+  )
+  return nextColour(rows.map((c) => c.avatar_color))
 }

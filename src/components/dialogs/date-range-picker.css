@@ -1,0 +1,230 @@
+/* Layout after ReUI's c-calendar-16 by @sean0205, MIT. See date-range-picker.tsx for the reference. */
+.dialog.dates {
+  width: min(820px, 100vw - 32px);
+}
+.dates > .dialog-scroll {
+  padding: 0;
+}
+.dates-head,
+.dates-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 20px 24px;
+}
+.dates-head {
+  padding-right: 66px;
+}
+.dates-fields {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.dates-fields input {
+  width: 150px;
+}
+.dates-body {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  border-block: 1px solid var(--line);
+}
+.dates-presets {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 10px 14px 14px;
+  --bead-radius: 13px;
+}
+.dates-presets button {
+  position: relative;
+  z-index: 1;
+  height: 37px;
+  padding: 0 13px;
+  border-radius: 13px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  transition: color 0.15s;
+}
+.dates-presets button[aria-pressed="true"] {
+  color: var(--ink);
+}
+@media (hover: hover) {
+  .dates-presets button:hover {
+    color: var(--ink);
+  }
+}
+.dates-calendar {
+  min-width: 0;
+  padding: 16px 22px 12px;
+}
+.dates .rdp-months {
+  position: relative;
+  display: flex;
+  gap: 34px;
+}
+.dates .rdp-month {
+  flex: 1;
+  min-width: 0;
+}
+.dates .rdp-month_caption {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.dates .rdp-nav {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.dates .rdp-nav button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  color: var(--ink-2);
+  pointer-events: auto;
+  transition: background-color 0.15s;
+}
+@media (hover: hover) {
+  .dates .rdp-nav button:hover {
+    background: var(--well-2);
+    color: var(--ink);
+  }
+}
+.dates .rdp-nav [aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+.dates .rdp-month_grid {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 3px;
+  table-layout: fixed;
+}
+.dates-calendar :is(th, td) {
+  height: 38px;
+  padding: 0;
+  text-align: center;
+}
+.dates-calendar th {
+  height: 30px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+}
+.dates .rdp-day_button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  max-width: 100%;
+  height: 38px;
+  margin: 0 auto;
+  border-radius: 50%;
+  font-size: 13.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.12s;
+}
+@media (hover: hover) {
+  .dates .rdp-day_button:hover {
+    background: var(--well-2);
+  }
+}
+.dates .rdp-today .rdp-day_button::after {
+  content: "";
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  translate: -50% 0;
+}
+/* The chosen days read as one band with round ends. */
+.dates {
+  --band: color-mix(in oklab, var(--brand) 17%, transparent);
+}
+.dates td.dates-preview:not([data-hidden]) {
+  background: color-mix(in oklab, var(--brand) 9%, transparent);
+}
+.dates .rdp-range_middle:not([data-hidden]) {
+  background: var(--band);
+}
+.dates .rdp-range_start:not(.rdp-range_end, [data-hidden]) {
+  background: linear-gradient(to right, transparent 50%, var(--band) 50%);
+}
+.dates .rdp-range_end:not(.rdp-range_start, [data-hidden]) {
+  background: linear-gradient(to left, transparent 50%, var(--band) 50%);
+}
+.dates .rdp-day:is(:first-child, [data-hidden] + td) {
+  border-start-start-radius: 19px;
+  border-end-start-radius: 19px;
+}
+.dates .rdp-day:is(:last-child, :has(+ [data-hidden])) {
+  border-start-end-radius: 19px;
+  border-end-end-radius: 19px;
+}
+.dates .rdp-selected:not(.rdp-range_middle) .rdp-day_button {
+  background: var(--fill);
+  color: var(--on-fill);
+  font-weight: 600;
+}
+
+@media (max-width: 789px) {
+  .dialog.dates {
+    width: min(420px, 100vw - 32px);
+  }
+  .dates-head,
+  .dates-foot {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 18px 18px 16px;
+  }
+  .dates-head {
+    padding-top: 26px;
+  }
+  .dates-fields input {
+    width: 0;
+    flex: 1;
+    padding-inline: 10px;
+  }
+  .dates-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dates-presets {
+    flex-direction: row;
+    margin: 0;
+    padding: 10px 14px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+    scrollbar-width: none;
+  }
+  .dates-presets button {
+    flex: none;
+  }
+  .dates-calendar {
+    padding: 12px 16px 8px;
+  }
+  .dates-foot button {
+    flex: 1;
+  }
+}
+@media (max-width: 640px) {
+  .dialog.dates {
+    width: auto;
+  }
+}

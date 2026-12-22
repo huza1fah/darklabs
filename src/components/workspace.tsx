@@ -1,426 +1,52 @@
 "use client"
-import { useEffect, useRef, useState, useCallback } from "react"
+import dynamic from "next/dynamic"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { MotionConfig } from "motion/react"
 import { toast } from "sonner"
-import {
-  ArrowLeft,
-  CalendarDays,
-  ChevronDown,
-  ChevronRight,
-  ChevronsUpDown,
-  Download,
-  Users,
-  LayoutGrid,
-  ShoppingBag,
-  Package,
-  SquareCheckBig,
-  FileChartColumn,
-  Settings2,
-  Sparkles,
-  PanelLeft,
-  Search,
-  Bell,
-  Plus,
-  UsersRound,
-  LogOut,
-  Store,
-  MessagesSquare,
-  ShieldCheck,
-  Monitor,
-} from "lucide-react"
-import { type Workspace, type Portal, type Persona, dateBefore, roles, today } from "@/lib/models"
-import {
-  Context,
-  api,
-  query,
-  RequestError,
-  type Scope,
-  type Page,
-  type Modal,
-  Mark,
-  Logo,
-  Choice,
-  Menu,
-  initial,
-  date,
-  storeState,
-  useApp,
-} from "./shared"
-import { ThemeToggleButton } from "./ui/theme-toggle-button"
-import { Loading, SignIn, demoLogin } from "./sign-in"
-import { Button } from "./ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-} from "./ui/dropdown-menu"
-import { Sheet, SheetContent, SheetTitle } from "./ui/sheet"
-import { Overview, ClientTable } from "./analytics"
-import { Sections, Onboarding } from "./sections"
-import { Modals } from "./modals"
-const pages = {
-  Overview: LayoutGrid,
-  Clients: Users,
-  Orders: ShoppingBag,
-  Products: Package,
-  Tasks: SquareCheckBig,
-  Reports: FileChartColumn,
-  Updates: MessagesSquare,
-  Stores: Store,
-  Team: UsersRound,
-  Assistant: Sparkles,
-  Settings: Settings2,
-}
-export function navigation(d: Workspace): Page[] {
-  if (d.role === "viewer") return ["Reports"]
-  const staff = d.role !== "owner"
-  return [
-    "Overview",
-    ...(staff ? ["Clients" as const] : []),
-    "Orders",
-    "Products",
-    "Tasks",
-    "Reports",
-    ...(d.agency.branding.assistant !== false ? ["Assistant" as const] : []),
-    "Updates",
-    "Stores",
-    ...(d.role === "admin" ? ["Team" as const, "Settings" as const] : []),
-  ]
-}
+import { brandVariables } from "@/lib/color"
+import { api, query, RequestError } from "@/lib/client"
+import { matters as findMatters } from "@/lib/insight"
+import { address } from "@/lib/location"
+import { dateBefore, today, type Persona, type Portal, type Workspace } from "@/lib/models"
+import { asOwner, narrow } from "@/lib/narrow"
+import type { AssistantTool } from "@/reporting/types"
+import { navigation, type AppState, type Modal, type Page, type Scope } from "./app"
+import { demoLogin, Loading, SignIn } from "./account/sign-in"
+import { useLensBudget } from "./glass/lens"
+import { RoomProvider } from "./glass/room"
+import { icons, pageName } from "./shell/icons"
 
-function Side() {
-  const { data, staff, page, route, client, show } = useApp()
-  const main = navigation(data).filter(
-    (p) => !["Team", "Settings"].includes(p) && (!staff || p !== "Updates"),
+/** Everything behind the login. It loads apart from the sign-in page, so an invitation opens quickly. */
+let SignedIn: (typeof import("./signed-in"))["SignedIn"] | undefined
+const signedIn = () =>
+  import("./signed-in").then(
+    (m) => void (SignedIn = m.SignedIn),
+    () => {
+      throw new RequestError(
+        "The workspace didn’t finish loading. Check your connection and refresh the page.",
+        0,
+      )
+    },
   )
-  const nav = (p: Page) => {
-    const Icon = pages[p],
-      n = p === "Tasks" ? data.tasks.filter((t) => t.status !== "done").length : 0
-    return (
-      <button
-        key={p}
-        className={"navitem " + (page === p ? "active" : "")}
-        onClick={() =>
-          route(
-            p,
-            p === "Clients" || p === "Team" || p === "Settings" || (p === "Overview" && staff)
-              ? { clientId: "", storeId: "" }
-              : {},
-          )
-        }
-      >
-        <Icon />
-        <span>{p}</span>
-        {n > 0 && <em>{n}</em>}
-      </button>
-    )
-  }
-  return (
-    <div className="side-inner">
-      <button
-        className="brand"
-        onClick={() => route(main[0], { clientId: staff ? "" : data.clientId, storeId: "" })}
-      >
-        <Mark url={data.agency.logo_url} />
-        <span>{data.agency.name}</span>
-      </button>
-      <div className="side-scroll">
-        <div className="nav-heading">{staff ? "Workspace" : "Client portal"}</div>
-        <nav>{main.map(nav)}</nav>
-        {staff && (
-          <>
-            <div className="side-rule" />
-            <div className="nav-heading">
-              Clients
-              {data.role === "admin" && (data.canInvite || data.internalClients) && (
-                <button aria-label="Add client" onClick={() => show({ kind: "client" })}>
-                  <Plus size={16} />
-                </button>
-              )}
-            </div>
-            <nav className="clientnav">
-              {data.clients.map((c) => (
-                <button
-                  key={c.id}
-                  className={"navitem " + (client?.id === c.id ? "chosen" : "")}
-                  onClick={() => route("Overview", { clientId: c.id, storeId: "" })}
-                >
-                  <Logo client={c} size={23} />
-                  <span>{c.name}</span>
-                  {!data.portalOnly && (
-                    <i className={"dot " + storeState(data.stores.filter((s) => s.client_id === c.id))} />
-                  )}
-                </button>
-              ))}
-            </nav>
-          </>
-        )}
-      </div>
-      <nav className="side-bottom">
-        {data.role === "admin" && (
-          <>
-            {nav("Team")}
-            {nav("Settings")}
-          </>
-        )}
-        {data.demo && (
-          <button className="demo-mode" onClick={() => show({ kind: "roles" })}>
-            <Monitor size={16} />
-            <span>Demo workspace</span>
-            <ChevronsUpDown size={15} />
-          </button>
-        )}
-        {data.agency.branding.support && (
-          <a className="navitem" href={"mailto:" + data.agency.branding.support}>
-            Contact support
-          </a>
-        )}
-        {data.agency.branding.legal && (
-          <a className="navitem" rel="noreferrer" href={data.agency.branding.legal}>
-            Terms & privacy
-          </a>
-        )}
-      </nav>
-    </div>
-  )
-}
-
-function Top({ toggle }: { toggle: () => void }) {
-  const { data, staff, page, route, client, show, logout } = useApp()
-  const alert =
-    data.role !== "viewer" &&
-    (data.stores.some((s) => s.status === "reconnect") ||
-      !!data.dashboard?.totals.attention ||
-      data.tasks.some((t) => t.status !== "done" && t.due_date && t.due_date <= today()))
-  return (
-    <header className="top">
-      <div className="crumb">
-        <button aria-label="Toggle navigation" onClick={toggle}>
-          <PanelLeft size={19} />
-        </button>
-        <i />
-        <button
-          className="crumb-root"
-          onClick={() =>
-            route(data.role === "viewer" ? "Reports" : "Overview", staff ? { clientId: "", storeId: "" } : {})
-          }
-        >
-          {staff ? "Workspace" : client?.name || "Client portal"}
-        </button>
-        <ChevronRight size={14} />
-        <strong>{page}</strong>
-      </div>
-      <div className="tools">
-        <button
-          className="searchbar"
-          onClick={() => show({ kind: "search" })}
-          aria-label="Search workspace"
-          aria-keyshortcuts="Control+k Meta+k"
-        >
-          <Search size={16} />
-          <span>Search...</span>
-          <kbd>Ctrl K</kbd>
-        </button>
-        <ThemeToggleButton />
-        {data.role !== "viewer" && (
-          <button aria-label="Notifications" className="bell" onClick={() => show({ kind: "notice" })}>
-            <Bell size={19} />
-            {alert && <i />}
-          </button>
-        )}
-        <i />
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button className="profile" aria-label="Account menu">
-              <span className="avatar">{initial(data.user.name)}</span>
-              <ChevronDown size={14} />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-56">
-            <DropdownMenuLabel>
-              {data.user.name}
-              <small className="block text-muted-foreground font-normal">{data.user.email}</small>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <Choice onClick={() => show({ kind: "profile" })}>
-              <ShieldCheck /> {data.demo ? roles[data.role] : "Account settings"}
-            </Choice>
-            {data.demo && (
-              <Choice onClick={() => show({ kind: "roles" })}>
-                <Monitor />
-                Switch demo account
-              </Choice>
-            )}
-            {data.agencies.length > 1 &&
-              data.agencies.map((a) => (
-                <Choice
-                  key={a.id}
-                  active={a.id === data.agency.id}
-                  onClick={() => route("Overview", { agencyId: a.id, clientId: "", storeId: "" })}
-                >
-                  {a.name}
-                </Choice>
-              ))}
-            <DropdownMenuSeparator />
-            <Choice onClick={logout}>
-              <LogOut />
-              Sign out
-            </Choice>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </header>
-  )
-}
-
-function Heading() {
-  const { data, page, route, staff, client, scope, show } = useApp()
-  const admin = data.role === "admin",
-    stores = data.stores.filter((s) => s.client_id === client?.id)
-  const filters = !["Team", "Settings", "Clients"].includes(page)
-  const dated =
-    ["Overview", "Products", "Orders"].includes(page) ||
-    (page === "Assistant" && !!data.dashboard?.perStore.length)
-  const label =
-    page === "Overview"
-      ? client?.name || "Agency overview"
-      : page === "Team"
-        ? "Team & access"
-        : page === "Updates" && staff
-          ? "Notes & updates"
-          : page
-  const days = Math.round((Date.parse(scope.end) - Date.parse(scope.start)) / 86400000) + 1
-  const dateLabel =
-    scope.end === today() && [7, 14, 30, 90].includes(days)
-      ? "Last " + days + " days"
-      : date(scope.start) + " – " + date(scope.end)
-  const needsClient = ["Tasks", "Reports", "Updates", "Assistant"].includes(page) && !data.clients.length
-  const action =
-    page === "Clients" || needsClient
-      ? admin
-        ? "client"
-        : null
-      : page === "Team" && admin && data.canInvite
-        ? "invite"
-        : page === "Updates" && staff
-          ? "note"
-          : page === "Reports" && staff
-            ? "report"
-            : page === "Tasks" && staff
-              ? "task"
-              : null
-  return (
-    <>
-      {staff && client && (
-        <button className="link back" onClick={() => route("Overview", { clientId: "", storeId: "" })}>
-          <ArrowLeft size={15} /> Agency overview
-        </button>
-      )}
-      <div className="heading">
-        <h1>
-          {page === "Overview" && client && <Logo client={client} size={32} />}
-          {label}
-        </h1>
-        <div className="filters">
-          {filters &&
-            data.clients.length > 0 &&
-            data.role !== "viewer" &&
-            (staff || data.clients.length > 1) && (
-              <Menu
-                label={client?.name || "All clients"}
-                icon={client ? <Logo size={17} client={client} /> : <Users size={16} />}
-              >
-                {staff && (
-                  <Choice active={!client} onClick={() => route(page, { clientId: "", storeId: "" })}>
-                    <Users />
-                    All clients
-                  </Choice>
-                )}
-                {data.clients.map((c) => (
-                  <Choice
-                    key={c.id}
-                    active={c.id === client?.id}
-                    onClick={() => route(page, { clientId: c.id, storeId: "" })}
-                  >
-                    <Logo size={18} client={c} />
-                    {c.name}
-                  </Choice>
-                ))}
-              </Menu>
-            )}
-          {filters && dated && stores.length > 1 && (
-            <Menu label={stores.find((s) => s.id === scope.storeId)?.name || "All stores"} icon={<Store />}>
-              <Choice active={!scope.storeId} onClick={() => route(page, { storeId: "" })}>
-                All stores
-              </Choice>
-              {stores.map((s) => (
-                <Choice
-                  key={s.id}
-                  active={s.id === scope.storeId}
-                  onClick={() => route(page, { storeId: s.id })}
-                >
-                  {s.name}
-                </Choice>
-              ))}
-            </Menu>
-          )}
-          {dated && (
-            <Menu label={dateLabel} icon={<CalendarDays />}>
-              {[7, 14, 30, 90].map((n) => (
-                <Choice
-                  key={n}
-                  active={scope.end === today() && n === days}
-                  onClick={() => route(page, { start: dateBefore(n), end: today() })}
-                >
-                  Last {n} days
-                </Choice>
-              ))}
-              <DropdownMenuSeparator />
-              <Choice onClick={() => show({ kind: "dates" })}>Custom dates</Choice>
-            </Menu>
-          )}
-          {dated && page !== "Assistant" && (
-            <Button onClick={() => show({ kind: "export" })}>
-              <Download />
-              Export
-            </Button>
-          )}
-          {action && (action !== "client" || data.canInvite || data.internalClients) && (
-            <Button onClick={() => show({ kind: action })}>
-              <Plus />
-              {
-                {
-                  client: "Add client",
-                  task: "New task",
-                  invite: "Invite member",
-                  note: "Add note",
-                  report: "New report",
-                }[action]
-              }
-            </Button>
-          )}
-        </div>
-      </div>
-      {staff && client && (
-        <div className="client-tabs">
-          {(["Overview", "Stores", "Updates", "Reports", "Tasks"] as Page[]).map((p) => (
-            <button key={p} className={p === page ? "selected" : ""} onClick={() => route(p)}>
-              {p === "Updates" ? "Notes & updates" : p}
-            </button>
-          ))}
-        </div>
-      )}
-    </>
-  )
-}
+/** Shows nothing. On the server it puts that code among the page's first downloads. */
+const Early = dynamic(() => import("./signed-in").then(() => () => null))
 
 type Nav = { page: Page; scope: Scope; attention: boolean }
+type SignInState = {
+  demo?: boolean
+  token?: string
+  issue?: string
+  brand?: Portal
+  recovery?: boolean
+  reset?: string
+}
+
 function locationNav(): Nav {
-  const p = new URLSearchParams(window.location.search)
-  const page = p.get("page") as Page
+  const p = address.query()
+  const wanted = p.get("page")?.toLowerCase()
+  const page = (Object.keys(icons) as Page[]).find((name) => name.toLowerCase() === wanted)
   return {
-    page: p.has("ebay") ? "Stores" : Object.hasOwn(pages, page) ? page : "Overview",
+    page: p.has("ebay") ? "Stores" : (page ?? "Overview"),
     attention: p.get("attention") === "true",
     scope: {
       agencyId: p.get("agencyId") || "",
@@ -431,38 +57,58 @@ function locationNav(): Nav {
     },
   }
 }
+const same = (a: Scope, b: Scope) => query(a) === query(b)
 
-export function WorkspaceApp() {
-  const [nav, setNav] = useState<Nav>(),
-    [data, setData] = useState<Workspace>(),
-    [modal, show] = useState<Modal | null>(null),
-    [signin, setSignin] = useState<{
-      demo?: boolean
-      token?: string
-      issue?: string
-      brand?: Portal
-      recovery?: boolean
-      reset?: string
-    }>(),
-    [busy, setBusy] = useState(false),
-    [collapsed, collapse] = useState(false),
-    [mobile, setMobile] = useState(false),
-    [loading, setLoading] = useState(false)
-  const started = useRef(false),
-    recovery = useRef(false),
-    generation = useRef(0)
-  const load = useCallback(async (n: Nav, auto = false, silent = false) => {
+export function WorkspaceApp({ returning }: { returning: boolean }) {
+  return (
+    <MotionConfig reducedMotion="user">
+      <RoomProvider>
+        <App />
+      </RoomProvider>
+      {returning && <Early />}
+    </MotionConfig>
+  )
+}
+
+function App() {
+  const [nav, setNav] = useState<Nav>()
+  const [data, setData] = useState<Workspace>()
+  const [partial, setPartial] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [signin, setSignin] = useState<SignInState>()
+  const [modal, setModal] = useState<{ value: Modal; open: boolean; key: number }>()
+  const [reading, setReading] = useState<string | null>(null)
+  const [asked, setAsked] = useState<AppState["asked"]>(null)
+  const [preview, setPreview] = useState(false)
+  const [setup, setSetup] = useState<"open" | "closed">()
+  const [ebayProblem, setEbayProblem] = useState("")
+  const started = useRef(false)
+  const recovery = useRef(false)
+  const generation = useRef(0)
+  /** Recent answers by scope. Lives in memory only and is dropped on every change, sign-out and error. */
+  const cache = useRef(new Map<string, { at: number; data: Workspace }>())
+  const hover = useRef(0)
+  useLensBudget()
+
+  const show = useCallback((value: Modal | null) => {
+    setModal((current) =>
+      value ? { value, open: true, key: (current?.key ?? 0) + 1 } : current && { ...current, open: false },
+    )
+  }, [])
+
+  const load = useCallback(async (scope: Scope, { auto = false, silent = false } = {}) => {
     const version = ++generation.current
     if (!silent) setLoading(true)
     try {
       if (auto) {
-        const params = new URLSearchParams(location.search)
+        const params = address.query()
         const portal = params.get("portal")
         const session = await api<{ signedIn: boolean; demo: boolean; recovery: boolean; brand?: Portal }>(
           "/api/platform/session?" + query({ portal }),
         )
         recovery.current = session.recovery
-        if (session.brand) n.scope.agencyId = session.brand.id
+        if (session.brand) scope = { ...scope, agencyId: session.brand.id }
         if (!session.signedIn) {
           if (session.demo && !params.has("signedout")) await demoLogin("admin")
           else {
@@ -471,107 +117,218 @@ export function WorkspaceApp() {
           }
         }
       }
-      const result = await api<Workspace>("/api/platform/workspace?" + query(n.scope))
+      const [result] = await Promise.all([
+        api<Workspace>("/api/platform/workspace?" + query(scope)),
+        signedIn(),
+      ])
       if (generation.current !== version) return
-      if (!navigation(result).includes(n.page)) n.page = navigation(result)[0]
-      if (result.role === "viewer")
-        show((current) =>
-          current && ["view-report", "profile", "search", "roles"].includes(current.kind) ? current : null,
-        )
-      n.scope = {
-        ...n.scope,
+      const settled: Scope = {
+        ...scope,
         agencyId: result.agency.id,
         clientId: result.clientId || "",
         storeId: result.storeId || "",
       }
-      setNav({ ...n })
+      const entry = { at: Date.now(), data: result }
+      cache.current.set(query(scope), entry)
+      cache.current.set(query(settled), entry)
+      setNav((current) => {
+        const next = current ?? { ...locationNav(), scope }
+        const allowed = navigation(result)
+        return { ...next, scope: settled, page: allowed.includes(next.page) ? next.page : allowed[0] }
+      })
       setData(result)
+      setPartial(false)
       setSignin(undefined)
-      document.documentElement.style.setProperty("--brand", result.agency.brand_color)
-      document.title = result.agency.name + " · " + n.page
-      const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-      if (icon) icon.href = result.agency.branding.favicon || "/icon.svg"
+      if (result.role === "viewer")
+        setModal((m) => (m && ["profile", "search", "roles"].includes(m.value.kind) ? m : undefined))
     } catch (e) {
       if (generation.current !== version) return
       const err = e as RequestError
       if (err.status === 401) {
+        cache.current.clear()
         setSignin({ demo: err.demo, recovery: recovery.current })
         setData(undefined)
       } else if (err.status === 403 || auto) {
+        cache.current.clear()
         setData(undefined)
         setSignin({ issue: err.message })
-      } else toast.error(err.message)
+      } else if (!silent) toast.error(err.message)
     } finally {
       if (generation.current === version) setLoading(false)
     }
   }, [])
+
+  /** Shows the best answer already in memory, then asks the server. */
+  const enter = useCallback(
+    (next: Nav, current: Workspace | undefined, from?: Scope) => {
+      setNav(next)
+      const hit = cache.current.get(query(next.scope))
+      const fresh = hit && Date.now() - hit.at < 60000
+      const sameView =
+        from &&
+        query({ ...from, clientId: "", storeId: "" }) === query({ ...next.scope, clientId: "", storeId: "" })
+      if (from && from.agencyId !== next.scope.agencyId) setData(undefined)
+      else if (fresh) setData(hit.data)
+      else if (current && sameView && next.scope.clientId && !next.scope.storeId) {
+        const instant = narrow(current, next.scope.clientId)
+        if (instant) setData(instant)
+      }
+      setPartial(!fresh)
+      void load(next.scope, { silent: !!fresh })
+    },
+    [load],
+  )
+
   useEffect(() => {
     if (!started.current) {
       started.current = true
-      const p = new URLSearchParams(location.search)
-      const recoveryToken = new URLSearchParams(location.hash.slice(1)).get("reset")
-      if (recoveryToken) {
-        history.replaceState(null, "", "/?signedout=1")
-        setSignin({ reset: recoveryToken, recovery: true })
+      const p = address.query()
+      const token = address.hash().get("reset")
+      if (token) {
+        // The one-use token leaves the address bar before anything else happens.
+        address.replace("/?signedout=1")
+        setSignin({ reset: token, recovery: true })
       } else if (p.has("invite")) setSignin({ token: p.get("invite") || "invalid" })
       else {
-        load(locationNav(), true)
-        if (p.has("ebay")) {
-          p.get("ebay") === "connected"
-            ? toast.success("eBay connected. Import queued.")
-            : toast.error(p.get("ebay"))
-        }
+        if (!p.has("signedout")) signedIn().catch(() => {})
+        const first = locationNav()
+        setNav(first)
+        void load(first.scope, { auto: true })
+        const outcome = p.get("ebay")
+        if (outcome === "connected") toast.success("eBay connected. Your order history is importing.")
+        else if (outcome) setEbayProblem(outcome)
       }
     }
-    const pop = () => {
-      show(null)
-      load(locationNav())
-    }
-    window.addEventListener("popstate", pop)
-    return () => window.removeEventListener("popstate", pop)
   }, [load])
+
+  // Refreshing the page must not repeat eBay's outcome. Someone who has to sign in first still gets to see it.
+  const opened = !!data
+  useEffect(() => {
+    const p = address.query()
+    if (!opened || !p.has("ebay")) return
+    p.delete("ebay")
+    p.set("page", "Stores")
+    address.replace("/?" + p)
+  }, [opened])
+
+  // Someone signing in needs the workspace next, so it arrives while they type.
+  useEffect(() => {
+    if (!signin) return
+    const timer = setTimeout(() => signedIn().catch(() => {}), 1500)
+    return () => clearTimeout(timer)
+  }, [signin])
+
+  const latest = useRef({ nav, data })
+  latest.current = { nav, data }
+  useEffect(
+    () =>
+      address.onBack(() => {
+        const { nav, data } = latest.current
+        const next = locationNav()
+        show(null)
+        if (nav && same(nav.scope, next.scope)) setNav(next)
+        else enter(next, data, nav?.scope)
+      }),
+    [enter, show],
+  )
+
   useEffect(() => {
     if (!data || signin) return
     const keys = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
-        if (!e.repeat)
-          show((current) => (current?.kind === "search" ? null : (current ?? { kind: "search" })))
+        if (e.repeat) return
+        setModal((m) =>
+          m?.open
+            ? m.value.kind === "search"
+              ? { ...m, open: false }
+              : m
+            : { value: { kind: "search" }, open: true, key: (m?.key ?? 0) + 1 },
+        )
       }
     }
     window.addEventListener("keydown", keys)
     return () => window.removeEventListener("keydown", keys)
   }, [data, signin])
+
+  const importing = data?.stores.some((s) => s.status === "importing")
+  const pace = !importing ? 60000 : data?.demo ? 1200 : 6000
   useEffect(() => {
     if (!data || !nav || busy || loading) return
-    const timer = setInterval(
-      () => {
-        if (!document.hidden) load(nav, false, true)
-      },
-      data.stores.some((s) => s.status === "importing") ? 6000 : 60000,
-    )
+    const timer = setInterval(() => {
+      if (!document.hidden) void load(nav.scope, { silent: true })
+    }, pace)
     return () => clearInterval(timer)
-  }, [data, nav, busy, loading, load])
+  }, [data, nav, busy, loading, load, pace])
+
+  // Settings previews a colour by writing the same variables, so a poll must not put the saved one back.
+  const brandColour = data?.agency.brand_color
+  const favicon = data?.agency.branding.favicon
+  useEffect(() => {
+    if (!brandColour) return
+    for (const [name, value] of Object.entries(brandVariables(brandColour)))
+      document.documentElement.style.setProperty(name, value)
+    const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (icon) icon.href = favicon || "/icon.svg"
+  }, [brandColour, favicon])
+  const staff = !!data && (data.role === "admin" || data.role === "operator") && !preview
+  useEffect(() => {
+    if (data && nav) document.title = pageName(nav.page, staff) + " · " + data.agency.name
+  }, [data, nav, staff])
+  useEffect(() => {
+    const scroll = () => document.documentElement.classList.toggle("scrolled", window.scrollY > 6)
+    scroll()
+    window.addEventListener("scroll", scroll, { passive: true })
+    return () => window.removeEventListener("scroll", scroll)
+  }, [])
+
+  const view = useMemo(
+    () => (data && preview && nav?.scope.clientId ? asOwner(data, nav.scope.clientId) : data),
+    [data, preview, nav?.scope.clientId],
+  )
+  const days = nav ? Math.round((Date.parse(nav.scope.end) - Date.parse(nav.scope.start)) / 86400000) + 1 : 30
+  const matters = useMemo(() => (view ? findMatters(view, { today: today(), days }) : []), [view, days])
+
   if (signin) return <SignIn {...signin} />
-  if (!nav || !data) return <Loading />
-  const { page, scope, attention } = nav,
-    staff = data.role === "admin" || data.role === "operator",
-    client = data.clients.find((c) => c.id === scope.clientId)
-  const route = (page: Page, patch: Partial<Scope> = {}, attention = false) => {
-    const n = { page, scope: { ...scope, ...patch }, attention }
+  if (!nav || !data || !view || !SignedIn) return <Loading />
+  const { page, scope, attention } = nav
+  const client = view.clients.find((c) => c.id === scope.clientId)
+
+  const route: AppState["route"] = (page, patch = {}, attention = false) => {
+    const next: Nav = { page, scope: { ...scope, ...patch }, attention }
     show(null)
-    setMobile(false)
-    history.pushState(null, "", "/?" + query({ ...n.scope, page, attention }))
-    if (Object.keys(patch).length) load(n)
-    else {
-      generation.current++
-      setLoading(false)
-      setNav(n)
-    }
+    setEbayProblem("")
+    if (page !== "Reports") setReading(null)
+    address.push(query({ ...next.scope, page, attention }))
+    if (same(scope, next.scope)) setNav(next)
+    else enter(next, data, scope)
     window.scrollTo(0, 0)
   }
-  const reload = () => load(nav, false, true)
-  async function mutate(action: string, body: Record<string, unknown>, message?: string) {
+  const prefetch: AppState["prefetch"] = (patch) => {
+    const next = { ...scope, ...patch }
+    const key = query(next)
+    clearTimeout(hover.current)
+    if (preview || same(scope, next) || Date.now() - (cache.current.get(key)?.at ?? 0) < 60000) return
+    // A short pause separates intent from a pointer passing over.
+    hover.current = window.setTimeout(() => {
+      const version = generation.current
+      api<Workspace>("/api/platform/workspace?" + query(next))
+        .then(
+          (result) =>
+            version === generation.current && cache.current.set(key, { at: Date.now(), data: result }),
+        )
+        .catch(() => {})
+    }, 90)
+  }
+  const reload = () => {
+    cache.current.clear()
+    return load(scope, { silent: true })
+  }
+  const mutate: AppState["mutate"] = async (action, body, message) => {
+    if (preview) {
+      toast.info("This is a preview. Clients make changes from their own login.")
+      return
+    }
     if (busy) return
     setBusy(true)
     try {
@@ -580,10 +337,6 @@ export function WorkspaceApp() {
         clientId: scope.clientId,
         ...body,
       })
-      if (action === "connect") {
-        location.assign(result.url)
-        return
-      }
       const invitation = typeof result.sent === "boolean" && !!result.email
       show(invitation ? { kind: "link", ...result } : null)
       if (message && !invitation) toast.success(message)
@@ -596,80 +349,96 @@ export function WorkspaceApp() {
     }
   }
   const logout = () =>
-    api("/api/auth/sign-out", {})
-      .then(() => location.replace("/?signedout=1"))
+    void api("/api/auth/sign-out", {})
+      .then(() => address.restart("/?signedout=1"))
       .catch((e) => toast.error(e.message))
   const switchRole = async (key: Persona) => {
     try {
       setBusy(true)
       await api("/api/auth/sign-out", {})
       await demoLogin(key)
-      location.replace("/")
+      address.restart("/")
     } catch (e) {
       toast.error((e as Error).message)
       setBusy(false)
     }
   }
-  const onboarding =
+
+  const stores = data.stores.filter((s) => s.client_id === client?.id)
+  const unfinished =
     data.role === "owner" &&
-    (!client?.business_confirmed || !data.stores.some((s) => s.client_id === client.id))
+    (!client?.business_confirmed ||
+      !stores.length ||
+      stores.every((s) => !s.last_synced_at && s.status !== "reconnect"))
+  const onboarding =
+    setup !== "closed" && (unfinished || setup === "open") && (page === "Overview" || page === "Stores")
+
+  const state: AppState = {
+    data: view,
+    partial,
+    staff,
+    preview,
+    scope,
+    page,
+    attention,
+    reading,
+    read: (id) => {
+      setReading(id)
+      if (page !== "Reports") route("Reports")
+      else show(null)
+      setReading(id)
+    },
+    route,
+    prefetch,
+    show: (value) => {
+      if (value?.kind !== "preview") return show(value)
+      setPreview(true)
+      route("Overview", { clientId: value.clientId, storeId: "" })
+    },
+    switchRole,
+    logout,
+    mutate,
+    busy,
+    reload,
+    ebayProblem,
+    resume: () => {
+      setSetup(undefined)
+      route("Overview")
+    },
+    asked,
+    ask: (tool: AssistantTool) => {
+      setAsked({ tool, at: Date.now() })
+      if (page !== "Assistant") route("Assistant")
+      else show(null)
+    },
+    client,
+    days,
+    matters,
+  }
   return (
-    <Context.Provider
-      value={{
-        data,
-        staff,
-        scope,
-        page,
-        route,
-        attention,
-        show,
-        switchRole,
-        logout,
-        mutate,
-        busy,
-        reload,
-        client,
-      }}
-    >
-      <div className={"shell " + (collapsed ? "collapsed" : "")}>
-        <aside>
-          <Side />
-        </aside>
-        <Sheet open={mobile} onOpenChange={setMobile}>
-          <SheetContent side="left" className="w-64 p-0">
-            <SheetTitle className="sr-only">Workspace menu</SheetTitle>
-            <div
-              className="h-full min-h-0"
-              onClick={(e) => {
-                if ((e.target as HTMLElement).closest("button")) setMobile(false)
-              }}
-            >
-              <Side />
-            </div>
-          </SheetContent>
-        </Sheet>
-        <div className="main">
-          <Top toggle={() => (window.innerWidth <= 940 ? setMobile(true) : collapse(!collapsed))} />
-          {loading && <div className="progress-line" />}
-          <main className="content">
-            {onboarding && (page === "Overview" || page === "Stores") ? (
-              <Onboarding />
-            ) : (
-              <>
-                <Heading />
-                {page === "Overview" ? (
-                  <Overview />
-                ) : page === "Clients" ? (
-                  <ClientTable full />
-                ) : (
-                  <Sections key={page + scope.clientId} />
-                )}
-              </>
-            )}
-          </main>
-        </div>
-        {modal && <Modals key={modal.kind} modal={modal} />}
-      </div>
-    </Context.Provider>
+    <SignedIn
+      state={state}
+      loading={loading}
+      modal={modal}
+      setup={
+        onboarding
+          ? {
+              started: () => setSetup("open"),
+              finish: () => {
+                setSetup("closed")
+                setEbayProblem("")
+              },
+            }
+          : undefined
+      }
+      leave={
+        preview
+          ? () => {
+              setPreview(false)
+              window.scrollTo(0, 0)
+            }
+          : undefined
+      }
+    />
   )
 }

@@ -4,28 +4,28 @@ import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon
 import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 
-const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
-
+const Toaster = (props: ToasterProps) => {
+  const { resolvedTheme } = useTheme()
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
-      className="toaster group"
+      theme={(resolvedTheme ?? "system") as ToasterProps["theme"]}
+      gap={10}
       icons={{
-        success: <CircleCheckIcon className="size-4" />,
-        info: <InfoIcon className="size-4" />,
-        warning: <TriangleAlertIcon className="size-4" />,
-        error: <OctagonXIcon className="size-4" />,
-        loading: <Loader2Icon className="size-4 animate-spin" />,
+        success: <CircleCheckIcon className="size-4.5 text-good" />,
+        info: <InfoIcon className="size-4.5 text-brand" />,
+        warning: <TriangleAlertIcon className="size-4.5 text-warn" />,
+        error: <OctagonXIcon className="size-4.5 text-bad" />,
+        loading: <Loader2Icon className="size-4.5 animate-spin text-ink-3" />,
       }}
-      style={
-        {
-          "--normal-bg": "var(--popover)",
-          "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
-          "--border-radius": "var(--radius)",
-        } as React.CSSProperties
-      }
+      toastOptions={{
+        unstyled: true,
+        classNames: {
+          toast: "toast glass glass-solid",
+          title: "text-sm font-medium text-ink",
+          description: "text-sm text-ink-2",
+          icon: "grid place-items-center",
+        },
+      }}
       {...props}
     />
   )

@@ -238,6 +238,7 @@ export async function getDashboard(
     const current = byDay.get(date) ?? []
     const previous = byDay.get(shiftDate(window.previousStart, i)) ?? []
     const { sales, orders, profit, refunds, aov } = summarize(current, stores)
+    const before = summarize(previous, stores)
     const clientSales = Object.fromEntries(clients.map((c) => [c.id, 0]))
     const salesMap = new Map(current.map((b) => [b.store_id, b.sales]))
     const storeSales = Object.fromEntries(
@@ -256,7 +257,10 @@ export async function getDashboard(
       aov,
       byStore: storeSales,
       byClient: clientSales,
-      previousSales: previous.reduce((acc, o) => acc + o.sales, 0),
+      previousSales: before.sales,
+      previousOrders: before.orders,
+      previousProfit: before.profit,
+      previousAov: before.aov,
     }
   })
   return {

@@ -1,0 +1,256 @@
+/* Caliper UI's Command Palette, MIT. See command-palette.tsx for attribution and licence. */
+.dialog.palette {
+  width: min(600px, 100vw - 32px);
+  max-height: 74dvh;
+  margin-top: max(16px, 12dvh);
+  margin-bottom: auto;
+  border-radius: 28px;
+}
+.palette > .dialog-scroll {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.palette-query {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  min-height: 62px;
+  padding: 8px 14px 4px 21px;
+  color: var(--ink-3);
+}
+.palette-query:focus-within > svg {
+  color: var(--brand-text);
+}
+.palette-query input {
+  flex: 1;
+  width: 0;
+  height: 44px;
+  color: var(--ink);
+  font-size: 17px;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  outline: none;
+  caret-color: var(--brand-text);
+}
+.palette-query input::placeholder {
+  color: var(--ink-3);
+}
+.palette-query button {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+@media (hover: hover) {
+  .palette-query button:hover {
+    background: var(--well-2);
+    color: var(--ink);
+  }
+}
+.palette-query kbd + svg {
+  display: none;
+}
+.palette-groups {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 14px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.palette-groups button {
+  height: 29px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+@media (hover: hover) {
+  .palette-groups button:hover {
+    color: var(--ink);
+  }
+}
+.palette-groups button[aria-pressed="true"] {
+  background: var(--well-2);
+  color: var(--ink);
+}
+.palette-scroll {
+  min-height: 0;
+  flex: 1;
+  padding: 4px 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+.palette-scroll h3 {
+  padding: 12px 12px 5px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.palette-glide {
+  position: absolute;
+  inset: 0 0 auto;
+  border-radius: 14px;
+  background: var(--bead);
+  box-shadow: var(--bead-shadow);
+  pointer-events: none;
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0.9, 0.25, 1),
+    height 0.2s ease-out;
+}
+.palette-scroll [role="option"] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 7px 12px;
+  border-radius: 14px;
+  font-weight: 500;
+}
+.palette-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  flex: none;
+  color: var(--ink-3);
+}
+.palette-label {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.palette-scroll small {
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.palette-label small {
+  display: block;
+}
+.palette-scroll mark {
+  background: none;
+  color: inherit;
+  text-decoration: underline 2px var(--brand-mark);
+  text-underline-offset: 3px;
+}
+.palette-enter {
+  color: var(--ink-3);
+  opacity: 0;
+}
+.palette-scroll [aria-selected="true"] .palette-icon {
+  color: var(--brand-text);
+}
+.palette-scroll [aria-selected="true"] .palette-enter {
+  opacity: 1;
+}
+.palette-none {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  min-height: 192px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+}
+.palette-none p {
+  color: var(--ink);
+  font-weight: 500;
+}
+.palette-none button {
+  color: var(--brand-text);
+  font-weight: 500;
+}
+.palette-help {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 18px;
+  height: 42px;
+  padding: 0 20px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.palette-help span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.palette-help span:first-child {
+  margin-right: auto;
+}
+.palette kbd {
+  display: grid;
+  place-items: center;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 5px;
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-family: inherit;
+  font-size: 11px;
+}
+
+/* The keyboard covers the bottom of a phone, so search opens at the top. */
+@media (max-width: 640px) {
+  .dialog.palette {
+    inset: max(8px, env(safe-area-inset-top)) 8px auto;
+    width: auto;
+    max-height: min(560px, 100dvh - 16px);
+    margin: 0;
+  }
+  .palette > .dialog-grip,
+  .palette-query kbd,
+  .palette-enter,
+  .palette-help {
+    display: none;
+  }
+  .palette-query kbd + svg {
+    display: block;
+  }
+  .palette-query button {
+    min-width: 40px;
+    height: 40px;
+  }
+  .palette-groups button {
+    height: 36px;
+  }
+  .palette-scroll [role="option"] {
+    min-height: 48px;
+  }
+}
+.dialog.palette[data-state="open"] {
+  animation-name: palette-in;
+  animation-duration: 0.36s;
+}
+.dialog.palette[data-state="closed"] {
+  animation-name: dialog-out;
+  animation-duration: 0.14s;
+}
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    scale: 0.965;
+    translate: 0 -14px;
+  }
+}
+@media (forced-colors: active) {
+  .palette :is([aria-pressed="true"], [aria-selected="true"]) {
+    outline: 2px solid Highlight;
+  }
+}

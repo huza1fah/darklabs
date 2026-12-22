@@ -2,7 +2,7 @@ import { z } from "zod"
 import { restrictToStore, withAdmin, type Tx } from "@/db"
 import { reconcile } from "@/ebay/data"
 import { isManaged } from "@/ebay/managed"
-import { type Access, body, check, email, id, lockMemberships, Problem, title } from "./server"
+import { type Access, body, check, clientColour, email, id, lockMemberships, Problem, title } from "./server"
 import { period } from "@/reporting/period"
 import { availability } from "./availability"
 
@@ -69,8 +69,9 @@ export async function ownBusiness(userId: string, agencyId: string, form: Record
       check(updated.rowCount, "This workspace cannot be claimed. Create a new business instead.", 409)
     } else {
       const created = await tx.query<{ id: string }>(
-        "insert into clients(agency_id,name,contact_email,business_confirmed) values($1,$2,$3,true) returning id",
-        [agencyId, name, actor.email],
+        `insert into clients(agency_id,name,contact_email,avatar_color,business_confirmed)
+         values($1,$2,$3,$4,true) returning id`,
+        [agencyId, name, actor.email, await clientColour(tx, agencyId)],
       )
       clientId = created.rows[0].id
     }
@@ -111,10 +112,11 @@ export async function write(action: string, form: Record<string, unknown>, tx: T
       )
       return
     }
-    await tx.query("insert into clients (agency_id,name,contact_email) values ($1,$2,$3)", [
+    await tx.query("insert into clients (agency_id,name,contact_email,avatar_color) values ($1,$2,$3,$4)", [
       agencyId,
       name,
       address,
+      await clientColour(tx, agencyId),
     ])
     return
   }

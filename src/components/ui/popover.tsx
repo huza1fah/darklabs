@@ -2,62 +2,60 @@
 
 import * as React from "react"
 import { cn } from "@/lib/utils"
-import { Popover as PopoverPrimitive } from "radix-ui"
+import { Popover as Primitive } from "radix-ui"
+import { useLens } from "@/components/glass/lens"
 
-function Popover({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Root>) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />
-}
+const Popover = Primitive.Root
+const PopoverTrigger = Primitive.Trigger
+const PopoverAnchor = Primitive.Anchor
+const PopoverClose = Primitive.Close
 
-function PopoverTrigger({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Trigger>) {
-  return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
+/** A pane that scrolls must take keyboard focus itself, because its contents may have nothing to focus. */
+function useScrollPane() {
+  const [scrolls, setScrolls] = React.useState(false)
+  const ref = React.useCallback((pane: HTMLDivElement | null) => {
+    if (!pane) return
+    const observer = new ResizeObserver(() => setScrolls(pane.scrollHeight > pane.clientHeight + 1))
+    observer.observe(pane)
+    return () => observer.disconnect()
+  }, [])
+  return { ref, tabIndex: scrolls ? 0 : undefined }
 }
 
 function PopoverContent({
   className,
+  children,
   align = "center",
-  sideOffset = 4,
+  sideOffset = 8,
   ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+}: React.ComponentProps<typeof Primitive.Content>) {
+  const lens = useLens({ bezel: 9, depth: 28, frost: 22, soft: 3.5 })
+  const pane = useScrollPane()
   return (
-    <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content
+    <Primitive.Portal>
+      <Primitive.Content
+        ref={lens.ref}
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}
+        collisionPadding={10}
+        style={lens.style}
         className={cn(
-          "z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-md border bg-popover p-4 text-popover-foreground shadow-md outline-hidden data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95",
+          "glass glass-solid popper z-50 w-80 max-w-[calc(100vw-20px)] origin-(--radix-popover-content-transform-origin) text-ink outline-hidden",
           className,
         )}
         {...props}
-      />
-    </PopoverPrimitive.Portal>
+      >
+        {lens.filter}
+        <div
+          {...pane}
+          className="scroll-quiet relative z-1 max-h-[min(560px,var(--radix-popover-content-available-height))] overflow-y-auto p-4"
+        >
+          {children}
+        </div>
+      </Primitive.Content>
+    </Primitive.Portal>
   )
 }
 
-function PopoverAnchor({ ...props }: React.ComponentProps<typeof PopoverPrimitive.Anchor>) {
-  return <PopoverPrimitive.Anchor data-slot="popover-anchor" {...props} />
-}
-
-function PopoverHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div data-slot="popover-header" className={cn("flex flex-col gap-1 text-sm", className)} {...props} />
-  )
-}
-
-function PopoverTitle({ className, ...props }: React.ComponentProps<"h2">) {
-  return <div data-slot="popover-title" className={cn("font-medium", className)} {...props} />
-}
-
-function PopoverDescription({ className, ...props }: React.ComponentProps<"p">) {
-  return <p data-slot="popover-description" className={cn("text-muted-foreground", className)} {...props} />
-}
-
-export {
-  Popover,
-  PopoverTrigger,
-  PopoverContent,
-  PopoverAnchor,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverDescription,
-}
+export { Popover, PopoverAnchor, PopoverClose, PopoverContent, PopoverTrigger }

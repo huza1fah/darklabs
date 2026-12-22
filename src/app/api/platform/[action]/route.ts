@@ -8,6 +8,7 @@ import { ownBusiness, write } from "@/lib/write"
 import { read } from "@/lib/read"
 import { download } from "@/lib/download"
 import { EbayError, startEbay } from "@/ebay"
+import { connectSample } from "@/ebay/demo"
 import { isManaged, loadManaged } from "@/ebay/managed"
 
 export const runtime = "nodejs"
@@ -65,6 +66,18 @@ export async function POST(request: Request, { params }: Params) {
     const agencyId = id.parse(form.agencyId)
     if (action === "own-business") return json(await ownBusiness(user.id, agencyId, form))
     const client = form.clientId ? id.parse(form.clientId) : undefined
+    if (action === "demo-connect" && isDemo()) {
+      const storeId = form.storeId ? id.parse(form.storeId) : undefined
+      const { storeId: store, imported } = await connectSample(user.id, {
+        agencyId,
+        clientId: id.parse(client),
+        storeId,
+      })
+      void imported.catch((e) =>
+        console.error("Sample import stopped", e instanceof Error ? e.name : "error"),
+      )
+      return json({ ok: true, storeId: store })
+    }
     if (action === "connect") {
       const storeId = form.storeId ? id.parse(form.storeId) : undefined
       await withUser(

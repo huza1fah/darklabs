@@ -35,6 +35,9 @@ export type Daily = {
   refunds: number
   aov: number | null
   previousSales: number
+  previousOrders: number
+  previousProfit: number | null
+  previousAov: number | null
   byClient: Record<string, number>
   byStore: Record<string, number>
 }

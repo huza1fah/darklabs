@@ -1,6 +1,6 @@
 # DarkLabs
 
-An agency workspace for managing eBay clients, built with Next.js, React, TypeScript, Tailwind and shadcn/ui. Better Auth and Drizzle manage identity. The reporting service, PostgreSQL row policies and pg-boss worker share one relational schema.
+An agency workspace for managing eBay clients, built with Next.js, React, TypeScript, Tailwind, Radix and Motion. Better Auth and Drizzle manage identity. The reporting service, PostgreSQL row policies and pg-boss worker share one relational schema.
 
 ## Try it locally
 
@@ -15,13 +15,13 @@ Open [localhost:3000](http://localhost:3000). No external credentials are requir
 
 ### A short walkthrough
 
-1. **Overview** shows three clients. Select a date range, hover the sales chart, toggle the previous period and download a CSV. The 30-day sample contains 1,500 orders. Select 90 days to see how partial cost data affects profit.
-2. **Clients** opens the list of workspaces. Select a client for store status, performance, reports, tasks and private notes. Open **Orders** and select **Needs attention** to inspect order details.
+1. **Overview** says how sales moved, then lists what is waiting on you. Choose a figure to put it on the chart, hover for a single day, switch between the total and each client, or open the same numbers as a table. The 30-day sample contains 1,500 orders. Choose 90 days to see how missing product costs leave profit incomplete.
+2. Choose a client in the sidebar or the toolbar. The page takes on that client's colour, so it stays clear whose figures are on screen. **Clients** compares them side by side. Open **Orders** and choose **To dispatch** to inspect order details.
 3. **Products** lets staff update a SKU cost. This recalculates every imported order containing that SKU in the same transaction. Enter a known zero only when the product actually cost nothing.
 4. **Reports** lets operators generate a draft for one client and date range, edit it, then explicitly publish or withdraw it. Published reports can be downloaded as text. The assistant uses four read-only computations and templates. It has no third-party model, general database access or ability to change eBay.
-5. **Demo workspace** opens the account switcher. Alex is the admin. Jamie sees two assigned clients. Sam owns Forma Studio. Ella can read its published reports only. Robin belongs to a separate agency.
-6. **Add client** creates a workspace and one-use private invitation. In demo mode, copy the invitation into a separate private window, create a login with a fictitious email and confirm the business. The eBay button explains the remaining configuration. Demo mode cannot authorize a live seller.
-7. **Team** manages invitations and membership revocation. **Settings** manages the agency's identity, logo, favicon, support contact, legal URL, templates, assistant, weekly drafts and store limit.
+5. **Switch demo login** is in the account menu. Alex is the admin. Jamie sees two assigned clients. Sam owns Forma Studio. Ella can read its published reports only. Robin belongs to a separate agency. On a client's page, staff can also preview that client's portal without changing login.
+6. The plus beside **Clients** creates a workspace and one-use private invitation. In demo mode, open the invitation in a separate private window to follow the steps a client sees: create a login with a fictitious email, confirm the business, connect eBay and watch the import. The demo skips eBay's sign-in page and saves sample orders in place of a real import. It never contacts eBay or a live seller.
+7. **Team** manages invitations and membership revocation. **Brand and settings** manages the agency's identity, logo, favicon, support contact, legal URL, templates, assistant, weekly drafts and store limit. A new colour previews across the whole portal before you save it.
 
 ## Production and staging
 
@@ -56,18 +56,32 @@ Optional weekly drafts run at 07:00 UTC on Mondays for the previous Monday throu
 
 ## Dashboard controls
 
-- Use **Ctrl+K** or **⌘K** to find a page, client, task or report. Choose a category to narrow results, use the arrow keys to move, then Enter to open. Escape dismisses search. The palette reads only the active workspace response.
-- Open the date filter and choose **Custom dates**. Pick a preset, use the calendar, or edit both dates. The comparison covers the preceding equal-length period in UTC. Select a percentage under any overview metric to see both amounts.
-- The half-filled circle next to search changes the theme. The setting stays in the current browser. Motion follows the device's reduced motion setting.
+- Use **Ctrl+K** or **⌘K** to find a page, client, task or report, or to start something: add a client, write a report, invite someone, change the dates. Use the arrow keys to move, then Enter to open. Escape dismisses search. The palette reads only the active workspace response and offers only what the current role allows.
+- Choose 7, 30 or 90 days in the toolbar, or **Custom** for presets, the calendar and typed dates. The comparison covers the preceding equal-length period in UTC. The line under the chart says when each store last synced.
+- Drag a task between columns, or focus it, press Space and use the arrow keys.
+- The sun or moon in the toolbar changes the theme. Until someone chooses, the portal follows the device. The setting stays in the current browser. Motion follows the device's reduced motion setting.
+
+### How the interface is built
+
+Three materials carry the design. [glass.css](src/app/glass.css) defines them.
+
+| Material | Use |
+| --- | --- |
+| Room | The light behind everything, drawn by [room-engine.ts](src/components/glass/room-engine.ts). It shows the agency's colours, or one client's inside that client |
+| Sheet | Matte panels for reading |
+| Glass | Controls that float above content: sidebar, toolbar, dock, menus and dialogs |
+
+- Colours come from one stored brand colour per agency and client. [color.ts](src/lib/color.ts) derives light and dark variants that keep text readable, so an agency can choose any colour.
+- Chromium bends what passes behind the edges of glass. Other browsers show the same glass with a plain blur. A device that can't scroll smoothly with refraction drops it automatically.
+- Don't put glass on glass. Don't fade, filter or mask an element that contains glass, because browsers then stop blurring what is behind it.
+- [signed-in.tsx](src/components/signed-in.tsx) holds everything behind the login. It loads apart from the sign-in page, so an invitation opens quickly on a phone.
 
 ### Component credits
 
-The application uses local shadcn/ui components built on Radix and Tailwind. The following adaptations are included in the source.
-
-- [Skiper UI](https://skiper-ui.com/components) by Gurvinder Singh supplies the [theme toggle](https://skiper-ui.com/v1/skiper26), inspired by rudrodip, and the [curved tooltip pointer](https://skiper-ui.com/v1/skiper101). The theme transition starts at the clicked control. It works without View Transition support.
-- [Fancy Components](https://www.fancycomponents.dev/) by Daniel Petho supplies the [number ticker](https://www.fancycomponents.dev/docs/components/text/basic-number-ticker) and [animated SVG gradient](https://www.fancycomponents.dev/docs/components/background/animated-gradient-svg). See [MIT license](src/components/fancy/LICENSE.txt). Currency values animate as integer pence. Changing clients, stores or agencies resets the ticker.
-- The search dialog adapts [Ashish Sharma's Command Palette on 21st.dev](https://21st.dev/@sarmaasis/components/command-palette) from the [Caliper UI registry](https://caliperui.site/r/command-palette.json). Its MIT notice is in [command-palette.tsx](src/components/command-palette.tsx).
-- The independent date picker follows Sean Hello's [Range Calendar With Presets on 21st.dev](https://preview.21st.dev/%40sean0205/components/c-calendar-16) and [ReUI example](https://reui.io/components/calendar/c-calendar-16?base=radix). It uses React DayPicker and the server's reporting period function.
+- [Radix](https://www.radix-ui.com/), [Motion](https://motion.dev/), [NumberFlow](https://number-flow.barvian.me/), [dnd kit](https://dndkit.com/), [Sonner](https://sonner.emilkowal.ski/), [React DayPicker](https://daypicker.dev/) and [Lucide](https://lucide.dev/) supply behaviour and icons. The glass, light, charts and import progress are written for this project.
+- Text is set in [Instrument Sans](https://fonts.google.com/specimen/Instrument+Sans), served from this app under the SIL Open Font License.
+- The search dialog adapts [Ashish Sharma's Command Palette on 21st.dev](https://21st.dev/@sarmaasis/components/command-palette) from the [Caliper UI registry](https://caliperui.site/r/command-palette.json). Its MIT notice is in [command-palette.tsx](src/components/dialogs/command-palette.tsx).
+- The independent date picker follows Sean Hello's [Range Calendar With Presets on 21st.dev](https://preview.21st.dev/%40sean0205/components/c-calendar-16) and [ReUI example](https://reui.io/components/calendar/c-calendar-16?base=radix). It uses the server's reporting period function.
 
 ## Verification and cutover
 
