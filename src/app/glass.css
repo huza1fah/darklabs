@@ -221,6 +221,60 @@
   }
 }
 
+/*
+  Windows' contrast themes take away shadows and background colours, which is how most of this interface is drawn.
+  Edges come back as outlines, what's chosen gets a bold one, and marks that carry a figure keep their colour.
+*/
+@media (forced-colors: active) {
+  .room,
+  .scroll-edge {
+    display: none;
+  }
+  .glass,
+  .glass-solid {
+    background: Canvas;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .sheet,
+  .glass,
+  .tile,
+  .segments,
+  textarea,
+  select,
+  input:not([type="checkbox"], [type="radio"]),
+  [data-slot="button"],
+  [data-slot="switch"] {
+    outline: 1px solid;
+    outline-offset: -1px;
+  }
+  [aria-current]:not([aria-current="false"]),
+  [aria-pressed="true"],
+  [aria-selected="true"],
+  [role="radio"][aria-checked="true"],
+  [data-highlighted],
+  .tile:has(input:checked) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  :is(a, button, input, textarea, select, summary, [tabindex="0"]):focus-visible {
+    outline: 3px solid Highlight;
+    outline-offset: 1px;
+  }
+  .swatch,
+  .side-dot,
+  .level i,
+  [role="meter"],
+  [role="progressbar"],
+  [data-slot="switch"],
+  [class*="split-"],
+  [class*="bg-(--tone"],
+  [class*="bg-(--brand-mark)"],
+  [class~="bg-bad"] {
+    forced-color-adjust: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   /*
     Animations still run for an instant, because dialogs and menus wait for them to end. Transitions don't run at

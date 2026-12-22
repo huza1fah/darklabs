@@ -73,7 +73,7 @@ Optional weekly drafts run at 07:00 UTC on Mondays for the previous Monday throu
 - Use **Ctrl+K** or **⌘K** to find a page, client, task or report, or to start something: add a client, write a report, invite someone, change the dates. Use the arrow keys to move, then Enter to open. Escape dismisses search. The palette reads only the active workspace response and offers only what the current role allows.
 - Choose 7, 30 or 90 days in the toolbar, or **Custom** for presets, the calendar and typed dates. The comparison covers the preceding equal-length period in UTC. The line under the chart says when each store last synced.
 - Drag a task between columns, or focus it, press Space and use the arrow keys.
-- The sun or moon in the toolbar changes the theme. Until someone chooses, the portal follows the device. The setting stays in the current browser. Motion follows the device's reduced motion setting.
+- The sun or moon in the toolbar changes the theme. Until someone chooses, the portal follows the device. The setting stays in the current browser. Motion follows the device's reduced motion setting, and Windows' contrast themes are supported.
 
 ### How the interface is built
 

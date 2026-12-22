@@ -249,8 +249,3 @@
     translate: 0 -14px;
   }
 }
-@media (forced-colors: active) {
-  .palette :is([aria-pressed="true"], [aria-selected="true"]) {
-    outline: 2px solid Highlight;
-  }
-}

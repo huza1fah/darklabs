@@ -24,16 +24,17 @@ export function Waterfall({ d }: { d: Dashboard }) {
   const { sales, profit } = totals
   if (!sales) return <p className="py-6 text-sm text-ink-2">Nothing was sold in this period.</p>
   const known = spending(totals, d.perStore)
-  const digits = sales < 100000 ? 2 : 0
+  // Whole pounds, once sales reach a thousand. Less than one pound keeps its pence, or it would read as nothing.
+  const pounds = (n: number) => gbp(n, sales < 100000 || (n && Math.abs(n) < 100) ? 2 : 0)
   let level = sales
   const rows: Row[] = [
-    { key: "sales", label: "Sales", says: gbp(sales, digits), from: 0, to: sales, look: "split-4" },
+    { key: "sales", label: "Sales", says: pounds(sales), from: 0, to: sales, look: "split-4" },
   ]
   const less = (key: string, label: string, amount: number, look: string, says?: string) => {
     rows.push({
       key,
       label,
-      says: says ?? (amount ? "-" : "") + gbp(amount, digits),
+      says: says ?? (amount ? "-" : "") + pounds(amount),
       from: level - amount,
       to: level,
       look,
@@ -42,7 +43,7 @@ export function Waterfall({ d }: { d: Dashboard }) {
     level -= amount
   }
   const partly = (total: number | null, soFar: number) =>
-    total !== null ? undefined : soFar ? `-${gbp(soFar, digits)} so far` : "Incomplete"
+    total !== null ? undefined : soFar ? `-${pounds(soFar)} so far` : "Incomplete"
   less("refunds", "Refunds", known.refunds, "split-1")
   less("fees", "eBay fees", known.fees, "split-1", partly(totals.fees, known.fees))
   less("costs", "Product costs", known.costs, "split-1", partly(totals.costs, known.costs))
@@ -52,7 +53,7 @@ export function Waterfall({ d }: { d: Dashboard }) {
     less("advertising", "Advertising", totals.advertising, "split-1")
   } else less("expenses", "Other expenses", 0, "split-1", "Unrecorded")
   if (profit === null)
-    less("unknown", "Not yet known", known.unknown, "split-unknown", `up to ${gbp(known.unknown, digits)}`)
+    less("unknown", "Not yet known", known.unknown, "split-unknown", `up to ${pounds(known.unknown)}`)
   const low = Math.min(0, ...rows.map((r) => r.from))
   const span = sales - low
   const place = (n: number) => ((n - low) / span) * 100
@@ -89,7 +90,7 @@ export function Waterfall({ d }: { d: Dashboard }) {
           )}
         </dd>
         <dd className={cn("text-right font-semibold tabular", loss && "text-bad")}>
-          {profit === null ? (known.profit ? gbp(known.profit, digits) : "Incomplete") : gbp(profit, digits)}
+          {profit === null ? (known.profit ? pounds(known.profit) : "Incomplete") : pounds(profit)}
         </dd>
       </div>
     </dl>

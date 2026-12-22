@@ -351,7 +351,7 @@
     display: flex;
     gap: 5px;
     border-radius: 9px;
-    color: color-mix(in oklab, var(--ink) 54%, transparent);
+    color: color-mix(in oklab, var(--ink) 68%, transparent);
     letter-spacing: inherit;
     transition: color 0.18s;
   }

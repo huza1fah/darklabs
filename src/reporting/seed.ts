@@ -218,6 +218,10 @@ async function seedStore(tx: Tx, shop: SampleShop, index: number, now: Date) {
   if (client === "form") await report(7, false)
 }
 
+/** The embedded database never gathers statistics by itself, and without them it joins these tables the slow way. */
+const gatherStatistics = (tx: Tx) =>
+  tx.query("analyze orders,order_items,finance_transactions,stores,listings,costs,advertising_campaigns")
+
 /** Called once inside the isolated demo bootstrap transaction. */
 export async function seedData(tx: Tx, users: Record<string, string>) {
   const now = new Date()
@@ -226,6 +230,7 @@ export async function seedData(tx: Tx, users: Record<string, string>) {
      values ('darklabs','DarkLabs','#6455e9'), ('harbour','Harbour Commerce','#136e85')`,
   )
   for (const [index, shop] of shops.entries()) await seedStore(tx, shop, index, now)
+  await gatherStatistics(tx)
   await seedAdvertising(tx)
   await seedHealth(tx)
   const { admin, operator, owner, viewer, other } = users
@@ -258,6 +263,5 @@ export async function seedData(tx: Tx, users: Record<string, string>) {
        ('darklabs','orbit','Your eBay connection needs attention. Reconnect to resume automatic imports.',$1,false)`,
     [admin, operator],
   )
-  // The embedded database never gathers statistics by itself, and without them it joins these tables the slow way.
-  await tx.query("analyze")
+  await gatherStatistics(tx)
 }

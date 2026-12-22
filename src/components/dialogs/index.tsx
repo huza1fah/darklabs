@@ -582,7 +582,7 @@ function NewTask({ open, status }: { open: boolean; status?: Task["status"] }) {
               ))}
             </NativeSelect>
           </Field>
-          <Field label="Due">
+          <Field label="Due" optional>
             <Input name="due" type="date" min={today()} />
           </Field>
           <div className="grid content-start gap-1.5 text-sm font-medium">

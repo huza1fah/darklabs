@@ -47,7 +47,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     room.busy(loading.current)
     const root = document.documentElement
     room.onEdge = (colour) => {
-      root.style.backgroundColor = colour
+      root.style.setProperty("--edge", colour)
     }
     const resize = () => room.resize(window.innerWidth, window.innerHeight)
     resize()
@@ -55,7 +55,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     return () => {
       room.stop()
       engine.current = null
-      root.style.backgroundColor = ""
+      root.style.removeProperty("--edge")
       window.removeEventListener("resize", resize)
     }
   }, [])

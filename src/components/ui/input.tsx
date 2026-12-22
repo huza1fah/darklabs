@@ -5,12 +5,24 @@ import { cn } from "@/lib/utils"
 export const fieldStyle =
   "w-full min-w-0 rounded-[12px] bg-(--control) text-ink shadow-[0_0_0_1px_var(--line-2),inset_0_1px_2px_rgb(20_16_50/.04)] outline-none transition-[box-shadow,background-color] placeholder:text-ink-3 hover:shadow-[0_0_0_1px_var(--ink-3)] focus-visible:shadow-[0_0_0_2px_var(--brand-text),0_0_0_6px_color-mix(in_oklab,var(--brand)_18%,transparent)] disabled:cursor-default disabled:opacity-60 aria-invalid:shadow-[0_0_0_2px_var(--bad)] pointer-coarse:text-[16px]"
 
-function Input({ className, type, ...props }: React.ComponentProps<"input">) {
+function Input({ className, type, onInput, ...props }: React.ComponentProps<"input">) {
+  const [typed, setTyped] = React.useState<string>()
+  // A date nobody has chosen shows an example, which in Safari is today. It mustn't look like a real one.
+  const blank = type === "date" && !(props.value ?? typed ?? props.defaultValue)
   return (
     <input
       type={type}
       data-slot="input"
-      className={cn(fieldStyle, "h-10 px-3 text-base read-only:text-ink-2", className)}
+      data-blank={blank || undefined}
+      className={cn(
+        fieldStyle,
+        "h-10 px-3 text-base read-only:text-ink-2 data-blank:[-webkit-text-fill-color:var(--ink-3)]",
+        className,
+      )}
+      onInput={(event) => {
+        if (type === "date") setTyped(event.currentTarget.value)
+        onInput?.(event)
+      }}
       {...props}
     />
   )
