@@ -21,7 +21,8 @@ const production = existsSync(".next/BUILD_ID")
 const child = spawn(
   process.execPath,
   [
-    "--no-wasm-tier-up",
+    // The development server hands its flags on through NODE_OPTIONS, which refuses this one.
+    ...(production ? ["--no-wasm-tier-up"] : []),
     next,
     ...(production ? ["start"] : ["dev", "--webpack"]),
     "-H",
